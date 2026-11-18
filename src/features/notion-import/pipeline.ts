@@ -107,7 +107,7 @@ export async function runNotionImportPipeline(
       mdPaths.push({ rawPath, normPath: norm });
     } else if (lower.endsWith('.csv')) {
       csvPaths.push({ rawPath, normPath: norm });
-    } else if (/\.(png|jpg|jpeg|gif|webp|svg|bmp|ico|pdf)$/i.test(lower)) {
+    } else if (/\.(png|jpg|jpeg|gif|webp|svg|bmp|ico|pdf|mp3|wav|ogg|m4a|mp4|webm|mov|zip|tar|gz|rar|7z|txt|docx|xlsx|pptx)$/i.test(lower)) {
       assetPaths.push({ rawPath, normPath: norm });
     }
   }

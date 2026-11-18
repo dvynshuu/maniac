@@ -105,6 +105,20 @@ export function buildAllBlocks(pages, contentMap, databaseBlocks = []) {
           });
         }
       } else {
+        // Normalize media and attachment block schemas
+        if (['file', 'audio', 'video', 'pdf', 'image'].includes(block.type)) {
+          block.properties = {
+            name: block.properties?.name || block.properties?.caption || block.content || '',
+            caption: block.properties?.caption || '',
+            hash: block.properties?.hash || '',
+            mimeType: block.properties?.mimeType || '',
+            size: block.properties?.size || 0,
+            src: block.properties?.src || '',
+            alignment: block.properties?.alignment || 'center',
+            ...block.properties,
+            width: block.properties?.width || (block.type === 'image' || block.type === 'video' ? '100%' : undefined),
+          };
+        }
         resolvedBlocks.push(block);
       }
     }

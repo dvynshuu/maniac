@@ -7,6 +7,7 @@ import TrackerCards from './TrackerCards';
 import TrackerHeatmap from './TrackerHeatmap';
 import TrackerEntryModal from './TrackerEntryModal';
 import TrackerFieldEditor from './TrackerFieldEditor';
+import '../../styles/trackerBlock.css';
 
 export default function TrackerBlock({ block }) {
     const trackers = useTrackerStore(s => s.trackers);

@@ -88,7 +88,7 @@ export async function hashArrayBuffer(buffer) {
  */
 export async function extractAssets(zip: any, onProgress: (progress?: any) => void = () => {}, rootPrefix = '') {
   const assetFiles: any[] = [];
-  const assetRegex = /\.(png|jpg|jpeg|gif|webp|svg|bmp|ico|pdf|mp3|wav|ogg|m4a|mp4|webm|mov|zip|txt|docx|xlsx)$/i;
+  const assetRegex = /\.(png|jpg|jpeg|gif|webp|svg|bmp|ico|pdf|mp3|wav|ogg|m4a|mp4|webm|mov|zip|tar|gz|rar|7z|txt|docx|xlsx|pptx)$/i;
 
   for (const [path, zipEntry] of Object.entries(zip.files)) {
     if ((zipEntry as any).dir) continue;

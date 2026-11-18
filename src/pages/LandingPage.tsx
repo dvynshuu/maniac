@@ -484,7 +484,7 @@ export default function LandingPage() {
             ==================================================================== */}
         <section id="features" className="landing-section landing-section-border" aria-labelledby="heading-everything">
           <div className="landing-container">
-            <div className="section-tag blue">Unified Architecture</div>
+            <div className="section-tag">Unified Architecture</div>
             <h2 id="heading-everything" className="section-heading">
               Everything You Need in One Sovereign Workspace
             </h2>
@@ -494,7 +494,7 @@ export default function LandingPage() {
 
             <div className="features-grid-3">
               <article className="feature-card">
-                <div className="feature-icon-wrapper blue">
+                <div className="feature-icon-wrapper">
                   <Layers size={22} />
                 </div>
                 <h3 className="feature-title">Modular Block Canvas</h3>
@@ -504,7 +504,7 @@ export default function LandingPage() {
               </article>
 
               <article className="feature-card">
-                <div className="feature-icon-wrapper emerald">
+                <div className="feature-icon-wrapper">
                   <Database size={22} />
                 </div>
                 <h3 className="feature-title">Multi-View Relational Data</h3>
@@ -563,7 +563,7 @@ export default function LandingPage() {
           <div className="landing-container">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '36px', flexWrap: 'wrap', gap: '20px' }}>
               <div>
-                <div className="section-tag emerald">Structured Data</div>
+                <div className="section-tag">Structured Data</div>
                 <h2 id="heading-databases" className="section-heading" style={{ marginBottom: '8px' }}>
                   Track What Matters
                 </h2>
@@ -705,7 +705,7 @@ export default function LandingPage() {
           <div className="landing-container">
             <div className="feature-split">
               <div>
-                <div className="section-tag green">Data Sovereignty</div>
+                <div className="section-tag">Data Sovereignty</div>
                 <h2 id="heading-local-first" className="section-heading">
                   A Local-First Workspace Built Around Your Data
                 </h2>
@@ -879,7 +879,7 @@ export default function LandingPage() {
         <section id="comparison" className="landing-section landing-section-border" aria-labelledby="heading-comparison">
           <div className="landing-container">
             <div style={{ textAlign: 'center', marginBottom: '48px' }}>
-              <div className="section-tag blue">Architectural Comparison</div>
+              <div className="section-tag">Architectural Comparison</div>
               <h2 id="heading-comparison" className="section-heading">
                 Why Local-First Changes Everything
               </h2>
@@ -941,7 +941,7 @@ export default function LandingPage() {
           <div className="landing-container">
             <div className="feature-split">
               <div>
-                <div className="section-tag blue">Frictionless Migration</div>
+                <div className="section-tag">Frictionless Migration</div>
                 <h2 id="heading-migration" className="section-heading">
                   Bring Your Existing Knowledge With You
                 </h2>
@@ -995,7 +995,7 @@ export default function LandingPage() {
         <section id="faq" className="landing-section landing-section-border" aria-labelledby="heading-faq">
           <div className="landing-container">
             <div style={{ textAlign: 'center', marginBottom: '48px' }}>
-              <div className="section-tag blue">Clarifications &amp; Details</div>
+              <div className="section-tag">Clarifications &amp; Details</div>
               <h2 id="heading-faq" className="section-heading">
                 Frequently Asked Questions
               </h2>

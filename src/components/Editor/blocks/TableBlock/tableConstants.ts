@@ -31,3 +31,9 @@ export const SUMMARY_OPTIONS = [
   { value: 'max', label: 'Max' },
   { value: 'min', label: 'Min' }
 ];
+
+export function isNumericValue(str: unknown): boolean {
+  if (typeof str !== 'string' || !str.trim()) return false;
+  const clean = str.replace(/[$,€£%]/g, '').replace(/,/g, '').trim();
+  return !isNaN(Number(clean)) && isFinite(Number(clean));
+}

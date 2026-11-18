@@ -1,10 +1,8 @@
 import { lazy, Suspense } from 'react';
 import { Routes, Route, useParams, Navigate } from 'react-router-dom';
-import { Analytics } from '@vercel/analytics/react';
-import { SpeedInsights } from '@vercel/speed-insights/react';
 import ManiacLogo from './components/Common/ManiacLogo';
 
-// Code-split routes
+// Code-split routes with explicit dynamic boundaries
 const LandingPage = lazy(() => import('./pages/LandingPage'));
 const NotionAlternative = lazy(() => import('./pages/NotionAlternative'));
 const ObsidianAlternative = lazy(() => import('./pages/ObsidianAlternative'));
@@ -15,18 +13,35 @@ const SharedPagePreview = lazy(() => import('./pages/SharedPagePreview'));
 const WorkspaceApp = lazy(() => import('./components/Layout/WorkspaceApp'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
+// Deferred non-blocking analytics
+const Analytics = lazy(() => 
+  import('@vercel/analytics/react').then(m => ({ default: m.Analytics }))
+);
+const SpeedInsights = lazy(() => 
+  import('@vercel/speed-insights/react').then(m => ({ default: m.SpeedInsights }))
+);
+
+// Route prefetch triggers for rapid page transitions
+export const preloadWorkspace = () => import('./components/Layout/WorkspaceApp');
+export const preloadTemplates = () => import('./pages/TemplateGallery');
+
 function RouteLoadingFallback() {
   return (
-    <div style={{
-      minHeight: '100vh',
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: 'var(--color-bg, #000000)',
-      color: 'var(--color-fg, #FAFAFA)',
-      gap: '16px'
-    }}>
+    <div 
+      className="route-loading-fallback"
+      role="status"
+      aria-label="Loading page"
+      style={{
+        minHeight: '100vh',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: 'var(--color-bg, #000000)',
+        color: 'var(--color-fg, #FAFAFA)',
+        gap: '16px'
+      }}
+    >
       <ManiacLogo size="md" animate />
       <div style={{
         fontFamily: 'JetBrains Mono, monospace',
@@ -73,8 +88,10 @@ export default function App() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
-      <Analytics />
-      <SpeedInsights />
+      <Suspense fallback={null}>
+        <Analytics />
+        <SpeedInsights />
+      </Suspense>
     </>
   );
 }

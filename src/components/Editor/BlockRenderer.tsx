@@ -40,6 +40,7 @@ import FlashcardBlock from './blocks/FlashcardBlock';
 // Lazy load heavy blocks to keep core editor bundle ultra-fast
 const TableBlock = lazy(() => import('./blocks/TableBlock'));
 const EmbedBlock = lazy(() => import('./blocks/EmbedBlock'));
+const WidgetBlock = lazy(() => import('./blocks/WidgetBlock'));
 const DatabaseBlock = lazy(() => import('../Database/DatabaseBlock'));
 const TrackerBlock = lazy(() => import('../Tracker/TrackerBlock'));
 const MathBlock = lazy(() => import('./blocks/MathBlock'));
@@ -241,13 +242,19 @@ const BlockRenderer = memo<BlockRendererProps>(({ blockId, index }: BlockRendere
         return <BookmarkBlock block={block} />;
 
       case BLOCK_TYPES.EMBED:
+        return (
+          <Suspense fallback={<div className="block-loading-placeholder" style={{ minHeight: 48 }} />}>
+            <EmbedBlock block={block} />
+          </Suspense>
+        );
+
       case BLOCK_TYPES.COUNTDOWN:
       case BLOCK_TYPES.POMODORO:
       case BLOCK_TYPES.PROGRESS_BAR:
       case BLOCK_TYPES.WIDGET:
         return (
           <Suspense fallback={<div className="block-loading-placeholder" style={{ minHeight: 48 }} />}>
-            <EmbedBlock block={block} />
+            <WidgetBlock block={block} />
           </Suspense>
         );
 

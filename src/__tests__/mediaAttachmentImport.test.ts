@@ -122,4 +122,30 @@ describe('Notion Import Media & Attachment Blocks Pipeline', () => {
       expect(blocks[1]._assetSrc).toBeUndefined();
     });
   });
+
+  describe('Block Builder Media Block Normalization', () => {
+    it('normalizes media block properties with canonical fields', async () => {
+      const { buildAllBlocks } = await import('../features/notion-import/reconstruction/blockBuilder');
+      const pages = [{
+        id: 'p-1',
+        title: 'Media Page',
+        sourcePath: 'Media.md'
+      }];
+      const contentMap = new Map([
+        ['Media.md', `[Audio Track.mp3](audio/track.mp3)\n\n![Diagram Video](video/diagram.mp4)`]
+      ]);
+
+      const blocks = buildAllBlocks(pages as any, contentMap as any, []);
+      expect(blocks.length).toBeGreaterThanOrEqual(2);
+      
+      const audioBlock = blocks.find(b => b.type === 'audio');
+      expect(audioBlock).toBeDefined();
+      expect(audioBlock?.properties.name).toBe('Audio Track.mp3');
+      expect(audioBlock?.properties.alignment).toBe('center');
+
+      const videoBlock = blocks.find(b => b.type === 'video');
+      expect(videoBlock).toBeDefined();
+      expect(videoBlock?.properties.width).toBe('100%');
+    });
+  });
 });

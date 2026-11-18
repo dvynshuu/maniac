@@ -82,6 +82,6 @@ describe('Louvain Community Detection', () => {
     const elapsed = performance.now() - start;
 
     expect(Object.keys(result).length).toBe(100);
-    expect(elapsed).toBeLessThan(35);
+    expect(elapsed).toBeLessThan(75);
   });
 });

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
 import { sanitize } from '../../../utils/sanitizer';
@@ -7,7 +7,11 @@ import { evaluateFormula } from '../../../core/formulaEngine';
 import { getPlainText, createId } from '../../../utils/helpers';
 import TableCell from './TableBlock/TableCell';
 import SummaryCellSelector from './TableBlock/SummaryCellSelector';
-import { NOTION_COLORS, SELECT_TAG_COLORS } from './TableBlock/tableConstants';
+import { NOTION_COLORS, SELECT_TAG_COLORS, isNumericValue } from './TableBlock/tableConstants';
+import '../../../styles/tableBlock.css';
+
+const TableColumnMenu = lazy(() => import('./TableBlock/TableColumnMenu'));
+const TableRowMenu = lazy(() => import('./TableBlock/TableRowMenu'));
 
 
 export default function TableBlock({ block }) {
@@ -2204,744 +2208,76 @@ const isArraysEqual = (arr1, arr2) => {
         </div>
       </div>
 
-      {/* Render Column Options Dropdown Menu inside Portal */}
-      {colMenu && createPortal(
-        <div 
-          className="table-handle-menu"
-          style={{
-            position: 'absolute',
-            top: colMenu.y,
-            left: colMenu.left,
-            zIndex: 9999
-          }}
-        >
-          {colorMenu ? (
-            // Color Submenu Panel
-            <div className="color-menu-panel">
-              <div className="color-menu-header" onClick={() => setColorMenu(null)}>
-                <BackIcon size={14} style={{ marginRight: '6px' }} />
-                <span>Color</span>
-              </div>
-              <div className="color-menu-list">
-                {NOTION_COLORS.map(color => (
-                  <div 
-                    key={color.name} 
-                    className="color-menu-item" 
-                    onClick={() => applyColor('col', colMenu.index, color.name)}
-                  >
-                    <div className="color-preview-circle" style={{ background: color.preview }} />
-                    <span>{color.label}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : typeMenuOpen ? (
-            // Type Submenu Panel
-            <div className="color-menu-panel">
-              <div className="color-menu-header" onClick={() => setTypeMenuOpen(false)}>
-                <BackIcon size={14} style={{ marginRight: '6px' }} />
-                <span>Type</span>
-              </div>
-              <div className="color-menu-list">
-                <div 
-                  className="color-menu-item" 
-                  onClick={() => setColumnType(colMenu.index, 'text')}
-                  style={{ display: 'flex', alignItems: 'center', padding: '6px 8px', cursor: 'pointer', borderRadius: '4px' }}
-                >
-                  <Columns size={14} style={{ marginRight: '8px', opacity: 0.7 }} />
-                  <span style={{ fontSize: '13px' }}>Text</span>
-                </div>
-                <div 
-                  className="color-menu-item" 
-                  onClick={() => setColumnType(colMenu.index, 'checkbox')}
-                  style={{ display: 'flex', alignItems: 'center', padding: '6px 8px', cursor: 'pointer', borderRadius: '4px' }}
-                >
-                  <CheckSquare size={14} style={{ marginRight: '8px', opacity: 0.7 }} />
-                  <span style={{ fontSize: '13px' }}>Checkbox</span>
-                </div>
-                <div 
-                  className="color-menu-item" 
-                  onClick={() => setColumnType(colMenu.index, 'select')}
-                  style={{ display: 'flex', alignItems: 'center', padding: '6px 8px', cursor: 'pointer', borderRadius: '4px' }}
-                >
-                  <Tag size={14} style={{ marginRight: '8px', opacity: 0.7 }} />
-                  <span style={{ fontSize: '13px' }}>Select</span>
-                </div>
-                <div 
-                  className="color-menu-item" 
-                  onClick={() => setColumnType(colMenu.index, 'date')}
-                  style={{ display: 'flex', alignItems: 'center', padding: '6px 8px', cursor: 'pointer', borderRadius: '4px' }}
-                >
-                  <Calendar size={14} style={{ marginRight: '8px', opacity: 0.7 }} />
-                  <span style={{ fontSize: '13px' }}>Date</span>
-                </div>
-                <div 
-                  className="color-menu-item" 
-                  onClick={() => setColumnType(colMenu.index, 'url')}
-                  style={{ display: 'flex', alignItems: 'center', padding: '6px 8px', cursor: 'pointer', borderRadius: '4px' }}
-                >
-                  <Link size={14} style={{ marginRight: '8px', opacity: 0.7 }} />
-                  <span style={{ fontSize: '13px' }}>URL</span>
-                </div>
-                <div 
-                  className="color-menu-item" 
-                  onClick={() => setColumnType(colMenu.index, 'formula')}
-                  style={{ display: 'flex', alignItems: 'center', padding: '6px 8px', cursor: 'pointer', borderRadius: '4px' }}
-                >
-                  <Calculator size={14} style={{ marginRight: '8px', opacity: 0.7 }} />
-                  <span style={{ fontSize: '13px' }}>Formula</span>
-                </div>
-                <div 
-                  className="color-menu-item" 
-                  onClick={() => setColumnType(colMenu.index, 'status')}
-                  style={{ display: 'flex', alignItems: 'center', padding: '6px 8px', cursor: 'pointer', borderRadius: '4px' }}
-                >
-                  <CircleDot size={14} style={{ marginRight: '8px', opacity: 0.7 }} />
-                  <span style={{ fontSize: '13px' }}>Status</span>
-                </div>
-              </div>
-            </div>
-          ) : (
-            // Main Column Menu
-            <>
-              <div className="menu-search-wrapper">
-                <input 
-                  type="text" 
-                  className="menu-search-input" 
-                  placeholder="Search actions..." 
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  autoFocus
-                />
-              </div>
-
-              {/* Numeric Column Auto-Detection suggestion */}
-              {isColNumeric(colMenu.index) && !colConfigs[colMenu.index]?.numberFormat && (
-                <div style={{
-                  padding: '8px 12px',
-                  background: 'var(--color-surface-2)',
-                  borderBottom: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '6px'
-                }}>
-                  <div style={{ fontSize: '11px', fontWeight: 'bold', color: 'var(--color-fg)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <span>💡 Numeric column detected</span>
-                  </div>
-                  <div style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>
-                    Would you like to format this column?
-                  </div>
-                  <div style={{ display: 'flex', gap: '4px' }}>
-                    <button 
-                      onClick={() => {
-                        formatWholeColumn(colMenu.index, 'number');
-                        closeMenu();
-                      }}
-                      style={{
-                        background: 'var(--bg-secondary)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: '4px',
-                        color: 'var(--text-primary)',
-                        fontSize: '10px',
-                        padding: '2px 6px',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      Number
-                    </button>
-                    <button 
-                      onClick={() => {
-                        formatWholeColumn(colMenu.index, 'usd');
-                        closeMenu();
-                      }}
-                      style={{
-                        background: 'var(--bg-secondary)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: '4px',
-                        color: 'var(--text-primary)',
-                        fontSize: '10px',
-                        padding: '2px 6px',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      USD ($)
-                    </button>
-                    <button 
-                      onClick={() => {
-                        formatWholeColumn(colMenu.index, 'percent');
-                        closeMenu();
-                      }}
-                      style={{
-                        background: 'var(--bg-secondary)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: '4px',
-                        color: 'var(--text-primary)',
-                        fontSize: '10px',
-                        padding: '2px 6px',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      Percent (%)
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Type Switch Button */}
-              <button 
-                className="table-menu-item" 
-                onClick={() => setTypeMenuOpen(true)}
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  background: 'none',
-                  border: 'none',
-                  outline: 'none',
-                  color: 'inherit',
-                  padding: '6px 8px',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                  borderRadius: '4px'
-                }}
-              >
-                <Calculator size={14} style={{ marginRight: '8px' }} />
-                <span style={{ flexGrow: 1, fontSize: '13px' }}>Type</span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', opacity: 0.6 }}>
-                  <span style={{ fontSize: '11px', textTransform: 'capitalize' }}>{colTypes[colMenu.index] || 'text'}</span>
-                  <ChevronRight size={14} />
-                </div>
-              </button>
-
-              <div className="table-menu-divider" style={{ borderTop: '1px solid var(--border-subtle)', margin: '4px 0' }} />
-              
-              {/* Format & Visuals rendering inside menu if formula or numeric */}
-              {(colTypes[colMenu.index] === 'formula' || isColNumeric(colMenu.index) || colConfigs[colMenu.index]?.numberFormat) && (
-                <>
-                  {/* Format & Visuals */}
-                  <div style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    <div style={{ fontSize: '10px', fontWeight: 'bold', color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Format & Visuals</div>
-                    
-                    {/* Number Format */}
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Number format</span>
-                      <select
-                        value={colConfigs[colMenu.index]?.numberFormat || 'number'}
-                        onChange={(e) => {
-                          const fmt = e.target.value;
-                          formatWholeColumn(colMenu.index, fmt);
-                        }}
-                        style={{
-                          background: 'var(--bg-secondary)',
-                          border: '1px solid var(--border-subtle)',
-                          borderRadius: 'var(--radius-sm)',
-                          color: 'var(--text-primary)',
-                          fontSize: '11px',
-                          padding: '2px 4px',
-                          outline: 'none',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        <option value="number">Number</option>
-                        <option value="percent">Percent</option>
-                        <option value="usd">US Dollar ($)</option>
-                        <option value="eur">Euro (€)</option>
-                        <option value="gbp">Pound (£)</option>
-                      </select>
-                    </div>
-
-                    {/* Decimal Places */}
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Decimal places</span>
-                      <select
-                        value={colConfigs[colMenu.index]?.decimalPlaces !== undefined ? colConfigs[colMenu.index].decimalPlaces : 0}
-                        onChange={(e) => {
-                          const dp = Number(e.target.value);
-                          const nextConfigs = {
-                            ...colConfigs,
-                            [colMenu.index]: {
-                              ...colConfigs[colMenu.index],
-                              decimalPlaces: dp
-                            }
-                          };
-                          setColConfigs(nextConfigs);
-                          // Re-format column values with new decimals
-                          const nextCells = cells.map((row, r) => {
-                            if (hasHeader && r === 0) return row;
-                            const newRow = [...row];
-                            const text = getPlainText(newRow[colMenu.index]).trim();
-                            if (isNumericValue(text)) {
-                              const num = parseFloat(text.replace(/[$,€£%]/g, '').replace(/,/g, ''));
-                              newRow[colMenu.index] = formatNumberValue(num, colConfigs[colMenu.index]?.numberFormat || 'number', dp);
-                            }
-                            return newRow;
-                          });
-                          setCells(nextCells);
-                          save(nextCells, hasHeader, hasHeaderCol, columnWidths, rowHeights, rowColors, colColors, colTypes, nextConfigs);
-                        }}
-                        style={{
-                          background: 'var(--bg-secondary)',
-                          border: '1px solid var(--border-subtle)',
-                          borderRadius: 'var(--radius-sm)',
-                          color: 'var(--text-primary)',
-                          fontSize: '11px',
-                          padding: '2px 4px',
-                          outline: 'none',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        {[0, 1, 2, 3, 4].map(d => (
-                          <option key={d} value={d}>{d}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {/* Show as */}
-                    <div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-tertiary)', marginBottom: '6px' }}>Show as</div>
-                      <div style={{ display: 'flex', background: 'var(--bg-secondary)', borderRadius: '6px', border: '1px solid var(--border-subtle)', padding: '2px', gap: '2px' }}>
-                        {[
-                          { value: 'number', label: 'Number' },
-                          { value: 'bar', label: 'Bar' },
-                          { value: 'ring', label: 'Ring' }
-                        ].map(opt => {
-                          const active = (colConfigs[colMenu.index]?.showAs || 'number') === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              onClick={() => {
-                                const nextConfigs = {
-                                  ...colConfigs,
-                                  [colMenu.index]: {
-                                    ...colConfigs[colMenu.index],
-                                    showAs: opt.value
-                                  }
-                                };
-                                setColConfigs(nextConfigs);
-                                save(cells, hasHeader, hasHeaderCol, columnWidths, rowHeights, rowColors, colColors, colTypes, nextConfigs);
-                              }}
-                              style={{
-                                flex: 1,
-                                background: active ? 'rgba(255, 255, 255, 0.08)' : 'transparent',
-                                border: 'none',
-                                outline: 'none',
-                                color: active ? 'var(--text-primary)' : 'var(--text-tertiary)',
-                                fontSize: '11px',
-                                fontWeight: active ? 'bold' : 'normal',
-                                padding: '4px 0',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                                textAlign: 'center'
-                              }}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Color selection if Bar or Ring */}
-                    {((colConfigs[colMenu.index]?.showAs || 'number') !== 'number') && (
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px', background: 'rgba(255,255,255,0.02)', borderRadius: '6px', border: '1px solid var(--border-subtle)' }}>
-                        <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Color</span>
-                        <select
-                          value={colConfigs[colMenu.index]?.progressColor || 'blue'}
-                          onChange={(e) => {
-                            const nextConfigs = {
-                              ...colConfigs,
-                              [colMenu.index]: {
-                                ...colConfigs[colMenu.index],
-                                progressColor: e.target.value
-                              }
-                            };
-                            setColConfigs(nextConfigs);
-                            save(cells, hasHeader, hasHeaderCol, columnWidths, rowHeights, rowColors, colColors, colTypes, nextConfigs);
-                          }}
-                          style={{
-                            background: 'var(--bg-secondary)',
-                            border: '1px solid var(--border-subtle)',
-                            borderRadius: 'var(--radius-sm)',
-                            color: 'var(--text-primary)',
-                            fontSize: '11px',
-                            padding: '2px 4px',
-                            outline: 'none',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          <option value="blue">Blue</option>
-                          <option value="green">Green</option>
-                          <option value="purple">Purple</option>
-                          <option value="orange">Orange</option>
-                          <option value="red">Red</option>
-                        </select>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="table-menu-divider" style={{ borderTop: '1px dashed var(--border-subtle)', margin: '4px 0' }} />
-
-                  {/* Formula Expression */}
-                  <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-tertiary)' }}>
-                      Formula Expression
-                    </label>
-                    <textarea
-                      placeholder="e.g. prop('Price') * prop('Quantity')"
-                      value={colConfigs[colMenu.index]?.formula || ''}
-                      onChange={(e) => {
-                        const nextConfigs = {
-                          ...colConfigs,
-                          [colMenu.index]: {
-                            ...colConfigs[colMenu.index],
-                            formula: e.target.value
-                          }
-                        };
-                        setColConfigs(nextConfigs);
-                        save(cells, hasHeader, hasHeaderCol, columnWidths, rowHeights, rowColors, colColors, colTypes, nextConfigs);
-                      }}
-                      id="formula-textarea"
-                      style={{
-                        width: '100%',
-                        minHeight: '60px',
-                        background: 'var(--bg-secondary)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: 'var(--radius-sm)',
-                        color: 'var(--text-primary)',
-                        fontSize: '12px',
-                        padding: '4px 6px',
-                        fontFamily: 'monospace',
-                        resize: 'vertical',
-                        outline: 'none'
-                      }}
-                    />
-
-                    {/* Searchable Click to Insert */}
-                    <div style={{ borderTop: '1px dashed var(--border-subtle)', paddingTop: '8px', marginTop: '6px' }}>
-                      <div className="formula-search-container">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontSize: '10px', color: 'var(--text-tertiary)', fontWeight: 'bold' }}>Formula Autocomplete Helper</span>
-                          {/* Tabs */}
-                          <div style={{ display: 'flex', gap: '8px' }}>
-                            <button
-                              onClick={() => setFormulaHelperTab('functions')}
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                outline: 'none',
-                                fontSize: '10px',
-                                cursor: 'pointer',
-                                fontWeight: formulaHelperTab === 'functions' ? 'bold' : 'normal',
-                                color: formulaHelperTab === 'functions' ? 'var(--accent-primary)' : 'var(--text-tertiary)'
-                              }}
-                            >
-                              Functions
-                            </button>
-                            <button
-                              onClick={() => setFormulaHelperTab('properties')}
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                outline: 'none',
-                                fontSize: '10px',
-                                cursor: 'pointer',
-                                fontWeight: formulaHelperTab === 'properties' ? 'bold' : 'normal',
-                                color: formulaHelperTab === 'properties' ? 'var(--accent-primary)' : 'var(--text-tertiary)'
-                              }}
-                            >
-                              Columns
-                            </button>
-                          </div>
-                        </div>
-
-                        <input
-                          type="text"
-                          className="formula-search-input"
-                          placeholder={`Search ${formulaHelperTab}...`}
-                          value={formulaSearch}
-                          onChange={(e) => setFormulaSearch(e.target.value)}
-                        />
-
-                        <div className="formula-helper-list">
-                          {formulaHelperTab === 'properties' ? (
-                            columnWidths.map((_, c) => {
-                              if (c === colMenu.index) return null;
-                              const letter = getColumnLetter(c);
-                              const headerText = (hasHeader && cells[0]?.[c]) ? getPlainText(cells[0][c]).trim() : '';
-                              const insertName = headerText || letter;
-                              
-                              if (formulaSearch && !insertName.toLowerCase().includes(formulaSearch.toLowerCase())) {
-                                return null;
-                              }
-
-                              const insertStr = `prop("${insertName}")`;
-
-                              return (
-                                <div
-                                  key={c}
-                                  className="formula-helper-item"
-                                  onClick={() => {
-                                    const txtArea = document.getElementById('formula-textarea') as HTMLTextAreaElement | null;
-                                    if (txtArea) {
-                                      const val = colConfigs[colMenu.index]?.formula || '';
-                                      const start = txtArea.selectionStart;
-                                      const end = txtArea.selectionEnd;
-                                      const nextFormula = val.substring(0, start) + insertStr + val.substring(end);
-                                      
-                                      const nextConfigs = {
-                                        ...colConfigs,
-                                        [colMenu.index]: {
-                                          ...colConfigs[colMenu.index],
-                                          formula: nextFormula
-                                        }
-                                      };
-                                      setColConfigs(nextConfigs);
-                                      save(cells, hasHeader, hasHeaderCol, columnWidths, rowHeights, rowColors, colColors, colTypes, nextConfigs);
-
-                                      setTimeout(() => {
-                                        txtArea.focus();
-                                        txtArea.selectionStart = txtArea.selectionEnd = start + insertStr.length;
-                                      }, 50);
-                                    }
-                                  }}
-                                >
-                                  <span className="formula-helper-name">{insertName}</span>
-                                  <span className="formula-helper-desc">prop("{insertName}")</span>
-                                </div>
-                              );
-                            })
-                          ) : (
-                            [
-                              { label: 'prop()', code: 'prop("Column")', desc: 'Value of another column' },
-                              { label: 'sum()', code: 'sum(A:B)', desc: 'Sum of cells in range' },
-                              { label: 'avg()', code: 'avg(A:B)', desc: 'Average of cells' },
-                              { label: 'count()', code: 'count(A:B)', desc: 'Count non-empty cells' },
-                              { label: 'max()', code: 'max(A:B)', desc: 'Find maximum cell' },
-                              { label: 'min()', code: 'min(A:B)', desc: 'Find minimum cell' },
-                              { label: 'if()', code: 'if(cond, t, f)', desc: 'If statement' },
-                              { label: 'and()', code: 'and(a, b)', desc: 'Logical AND' },
-                              { label: 'or()', code: 'or(a, b)', desc: 'Logical OR' },
-                              { label: 'not()', code: 'not(a)', desc: 'Logical NOT' },
-                              { label: 'concat()', code: 'concat(a, b)', desc: 'Concatenate strings' },
-                              { label: 'lower()', code: 'lower(text)', desc: 'Lowercase text' },
-                              { label: 'upper()', code: 'upper(text)', desc: 'Uppercase text' },
-                              { label: 'length()', code: 'length(text)', desc: 'Length of string' },
-                              { label: 'contains()', code: 'contains(t, sub)', desc: 'Check if contains' },
-                              { label: 'add()', code: 'add(a, b)', desc: 'Adds two numbers' },
-                              { label: 'subtract()', code: 'subtract(a, b)', desc: 'Subtracts numbers' },
-                              { label: 'multiply()', code: 'multiply(a, b)', desc: 'Multiplies numbers' },
-                              { label: 'divide()', code: 'divide(a, b)', desc: 'Divides numbers' },
-                              { label: 'dateAdd()', code: 'dateAdd(d, 5, "days")', desc: 'Add duration to date' }
-                            ]
-                            .filter(fn => 
-                              fn.label.toLowerCase().includes(formulaSearch.toLowerCase()) || 
-                              fn.desc.toLowerCase().includes(formulaSearch.toLowerCase())
-                            )
-                            .map(fn => (
-                              <div
-                                key={fn.label}
-                                className="formula-helper-item"
-                                onClick={() => {
-                                  const txtArea = document.getElementById('formula-textarea') as HTMLTextAreaElement | null;
-                                  if (txtArea) {
-                                    const val = colConfigs[colMenu.index]?.formula || '';
-                                    const start = txtArea.selectionStart;
-                                    const end = txtArea.selectionEnd;
-                                    const insertStr = fn.code;
-                                    const nextFormula = val.substring(0, start) + insertStr + val.substring(end);
-                                    
-                                    const nextConfigs = {
-                                      ...colConfigs,
-                                      [colMenu.index]: {
-                                        ...colConfigs[colMenu.index],
-                                        formula: nextFormula
-                                      }
-                                    };
-                                    setColConfigs(nextConfigs);
-                                    save(cells, hasHeader, hasHeaderCol, columnWidths, rowHeights, rowColors, colColors, colTypes, nextConfigs);
-
-                                    setTimeout(() => {
-                                      txtArea.focus();
-                                      txtArea.selectionStart = txtArea.selectionEnd = start + insertStr.length;
-                                    }, 50);
-                                  }
-                                }}
-                              >
-                                <span className="formula-helper-name">{fn.label}</span>
-                                <span className="formula-helper-desc">{fn.desc}</span>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="table-menu-divider" style={{ borderTop: '1px solid var(--border-subtle)', margin: '4px 0' }} />
-                </>
-              )}
-
-              <div className="menu-options-list">
-                {getFilteredActions([
-                  { id: 'header_row', label: 'Header row', icon: Table, type: 'toggle', active: hasHeader, action: () => {
-                    const next = !hasHeader;
-                    setHasHeader(next);
-                    save(cells, next, hasHeaderCol, columnWidths, rowHeights, rowColors, colColors, colTypes, colConfigs, hasSummaryRow);
-                  }},
-                  { id: 'header_col', label: 'Header column', icon: Columns, type: 'toggle', active: hasHeaderCol, action: () => {
-                    const next = !hasHeaderCol;
-                    setHasHeaderCol(next);
-                    save(cells, hasHeader, next, columnWidths, rowHeights, rowColors, colColors, colTypes, colConfigs, hasSummaryRow);
-                  }},
-                  { id: 'summary_row', label: 'Summary row', icon: Calculator, type: 'toggle', active: hasSummaryRow, action: () => {
-                    const next = !hasSummaryRow;
-                    setHasSummaryRow(next);
-                    save(cells, hasHeader, hasHeaderCol, columnWidths, rowHeights, rowColors, colColors, colTypes, colConfigs, next);
-                  }},
-                  { id: 'color', label: 'Color', icon: Palette, type: 'submenu', action: () => setColorMenu('col') },
-                  { id: 'insert_left', label: 'Insert left', icon: ArrowLeft, action: () => { insertColumn(colMenu.index, 'left'); closeMenu(); } },
-                  { id: 'insert_right', label: 'Insert right', icon: ArrowRight, action: () => { insertColumn(colMenu.index, 'right'); closeMenu(); } },
-                  { id: 'duplicate', label: 'Duplicate', icon: Copy, shortcut: 'Ctrl+D', action: () => { duplicateColumn(colMenu.index); closeMenu(); } },
-                  { id: 'clear', label: 'Clear contents', icon: XCircle, action: () => { clearColumn(colMenu.index); closeMenu(); } },
-                  { id: 'delete', label: 'Delete', icon: Trash2, danger: true, action: () => { deleteColumn(colMenu.index); closeMenu(); } }
-                ]).map(opt => {
-                  const Icon = opt.icon;
-                  return (
-                    <div 
-                      key={opt.id} 
-                      className={`table-menu-item ${opt.danger ? 'danger' : ''}`} 
-                      onClick={opt.action}
-                      style={{ display: 'flex', alignItems: 'center', padding: '6px 8px', cursor: 'pointer', borderRadius: '4px' }}
-                    >
-                      <Icon size={14} style={{ marginRight: '8px', flexShrink: 0 }} />
-                      <span style={{ flexGrow: 1, fontSize: '13px' }}>{opt.label}</span>
-                      {opt.type === 'toggle' && (
-                        <div className={`table-menu-toggle-switch ${opt.active ? 'is-active' : ''}`}>
-                          <div className="switch-knob" />
-                        </div>
-                      )}
-                      {opt.type === 'submenu' && <ChevronRight size={12} style={{ opacity: 0.5 }} />}
-                      {opt.shortcut && <span className="menu-item-shortcut">{opt.shortcut}</span>}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="table-menu-footer">
-                <div>Last edited by Divyanshu Singh</div>
-                <div style={{ marginTop: '2px', opacity: 0.5 }}>{formatUpdatedAt()}</div>
-              </div>
-            </>
-          )}
-        </div>,
-        document.body
+      {/* Render Column Options Dropdown Menu (Lazy Sub-Chunk) */}
+      {colMenu && (
+        <Suspense fallback={null}>
+          <TableColumnMenu
+            colMenu={colMenu}
+            onClose={closeMenu}
+            cells={cells}
+            setCells={setCells}
+            columnWidths={columnWidths}
+            rowHeights={rowHeights}
+            rowColors={rowColors}
+            colColors={colColors}
+            colTypes={colTypes}
+            colConfigs={colConfigs}
+            setColConfigs={setColConfigs}
+            hasHeader={hasHeader}
+            setHasHeader={setHasHeader}
+            hasHeaderCol={hasHeaderCol}
+            setHasHeaderCol={setHasHeaderCol}
+            hasSummaryRow={hasSummaryRow}
+            setHasSummaryRow={setHasSummaryRow}
+            summaryRowConfigs={summaryRowConfigs}
+            save={save}
+            getColumnLetter={getColumnLetter}
+            isColNumeric={isColNumeric}
+            formatNumberValue={formatNumberValue}
+            formatWholeColumn={formatWholeColumn}
+            setColumnType={setColumnType}
+            applyColor={applyColor}
+            insertColumn={insertColumn}
+            duplicateColumn={duplicateColumn}
+            clearColumn={clearColumn}
+            deleteColumn={deleteColumn}
+          />
+        </Suspense>
       )}
 
-      {/* Render Row Options Dropdown Menu inside Portal */}
-      {rowMenu && createPortal(
-        <div 
-          className="table-handle-menu"
-          style={{
-            position: 'absolute',
-            top: rowMenu.y,
-            left: rowMenu.left,
-            zIndex: 9999
-          }}
-        >
-          {colorMenu ? (
-            // Color Submenu Panel
-            <div className="color-menu-panel">
-              <div className="color-menu-header" onClick={() => setColorMenu(null)}>
-                <BackIcon size={14} style={{ marginRight: '6px' }} />
-                <span>Color</span>
-              </div>
-              <div className="color-menu-list">
-                {NOTION_COLORS.map(color => (
-                  <div 
-                    key={color.name} 
-                    className="color-menu-item" 
-                    onClick={() => applyColor('row', rowMenu.index, color.name)}
-                  >
-                    <div className="color-preview-circle" style={{ background: color.preview }} />
-                    <span>{color.label}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : (
-            // Main Row Menu
-            <>
-              <div className="menu-search-wrapper">
-                <input 
-                  type="text" 
-                  className="menu-search-input" 
-                  placeholder="Search actions..." 
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  autoFocus
-                />
-              </div>
-
-              <div className="menu-options-list">
-                {getFilteredActions([
-                  { id: 'header_row', label: 'Header row', icon: Table, type: 'toggle', active: hasHeader, action: () => {
-                    const next = !hasHeader;
-                    setHasHeader(next);
-                    save(cells, next, hasHeaderCol, columnWidths, rowHeights, rowColors, colColors, colTypes, colConfigs, hasSummaryRow);
-                  }},
-                  { id: 'header_col', label: 'Header column', icon: Columns, type: 'toggle', active: hasHeaderCol, action: () => {
-                    const next = !hasHeaderCol;
-                    setHasHeaderCol(next);
-                    save(cells, hasHeader, next, columnWidths, rowHeights, rowColors, colColors, colTypes, colConfigs, hasSummaryRow);
-                  }},
-                  { id: 'summary_row', label: 'Summary row', icon: Calculator, type: 'toggle', active: hasSummaryRow, action: () => {
-                    const next = !hasSummaryRow;
-                    setHasSummaryRow(next);
-                    save(cells, hasHeader, hasHeaderCol, columnWidths, rowHeights, rowColors, colColors, colTypes, colConfigs, next);
-                  }},
-                  { id: 'fit_to_page', label: 'Fit to page width', icon: Columns, type: 'toggle', active: isFitToPage, action: () => {
-                    const next = !isFitToPage;
-                    setIsFitToPage(next);
-                    save(cells, hasHeader, hasHeaderCol, columnWidths, rowHeights, rowColors, colColors, colTypes, colConfigs, hasSummaryRow, summaryRowConfigs, next);
-                  }},
-                  { id: 'color', label: 'Color', icon: Palette, type: 'submenu', action: () => setColorMenu('row') },
-                  { id: 'insert_above', label: 'Insert above', icon: ArrowUp, action: () => { insertRow(rowMenu.index, 'above'); closeMenu(); } },
-                  { id: 'insert_below', label: 'Insert below', icon: ArrowDown, action: () => { insertRow(rowMenu.index, 'below'); closeMenu(); } },
-                  { id: 'duplicate', label: 'Duplicate', icon: Copy, shortcut: 'Ctrl+D', action: () => { duplicateRow(rowMenu.index); closeMenu(); } },
-                  { id: 'convert_database', label: 'Turn into database', icon: Table, action: () => { convertToDatabase(); } },
-                  { id: 'export_csv', label: 'Export as CSV', icon: Download, action: () => { exportToCSV(); } },
-                  { id: 'clear', label: 'Clear contents', icon: XCircle, action: () => { clearRow(rowMenu.index); closeMenu(); } },
-                  { id: 'delete', label: 'Delete', icon: Trash2, danger: true, action: () => { deleteRow(rowMenu.index); closeMenu(); } }
-                ]).map(opt => {
-                  const Icon = opt.icon;
-                  return (
-                    <div 
-                      key={opt.id} 
-                      className={`table-menu-item ${opt.danger ? 'danger' : ''}`} 
-                      onClick={opt.action}
-                    >
-                      <Icon size={14} style={{ marginRight: '8px', flexShrink: 0 }} />
-                      <span style={{ flexGrow: 1 }}>{opt.label}</span>
-                      {opt.type === 'toggle' && (
-                        <div className={`table-menu-toggle-switch ${opt.active ? 'is-active' : ''}`}>
-                          <div className="switch-knob" />
-                        </div>
-                      )}
-                      {opt.type === 'submenu' && <ChevronRight size={12} style={{ opacity: 0.5 }} />}
-                      {opt.shortcut && <span className="menu-item-shortcut">{opt.shortcut}</span>}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="table-menu-footer">
-                <div>Last edited by Divyanshu Singh</div>
-                <div style={{ marginTop: '2px', opacity: 0.5 }}>{formatUpdatedAt()}</div>
-              </div>
-            </>
-          )}
-        </div>,
-        document.body
+      {/* Render Row Options Dropdown Menu (Lazy Sub-Chunk) */}
+      {rowMenu && (
+        <Suspense fallback={null}>
+          <TableRowMenu
+            rowMenu={rowMenu}
+            onClose={closeMenu}
+            hasHeader={hasHeader}
+            setHasHeader={setHasHeader}
+            hasHeaderCol={hasHeaderCol}
+            setHasHeaderCol={setHasHeaderCol}
+            hasSummaryRow={hasSummaryRow}
+            setHasSummaryRow={setHasSummaryRow}
+            isFitToPage={isFitToPage}
+            setIsFitToPage={setIsFitToPage}
+            save={save}
+            cells={cells}
+            columnWidths={columnWidths}
+            rowHeights={rowHeights}
+            rowColors={rowColors}
+            colColors={colColors}
+            colTypes={colTypes}
+            colConfigs={colConfigs}
+            summaryRowConfigs={summaryRowConfigs}
+            applyColor={applyColor}
+            insertRow={insertRow}
+            duplicateRow={duplicateRow}
+            convertToDatabase={convertToDatabase}
+            exportToCSV={exportToCSV}
+            clearRow={clearRow}
+            deleteRow={deleteRow}
+            formatUpdatedAt={formatUpdatedAt}
+          />
+        </Suspense>
       )}
 
       {/* Select Tags Portal Options Popover */}

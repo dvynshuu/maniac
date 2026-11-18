@@ -667,7 +667,7 @@ Do not replace working components with static mockups. Do not make UI-only chang
 | Trackers | `src/components/Tracker/*` and related selectors in `src/index.css` |
 | Settings and dialogs | `src/components/Settings/*`, `src/components/Common/Modal.tsx`, `src/components/Common/ContextMenu.tsx`, `src/components/Common/ToastContainer.tsx` |
 | Command palette | `src/components/CommandPalette/CommandPalette.tsx` and related selectors |
-| Public pages | `src/pages/*.tsx`, `src/pages/*.css`, `src/notionStyles.css`, `src/notionImport.css` |
+| Public pages | `src/pages/*.tsx`, `src/pages/*.css`, `src/notionImport.css` |
 | First paint and fallbacks | `index.html`, `public/404.html`, relevant prerender markup in `scripts/prerender.js` |
 
 `src/index.css` is extensive and contains legacy selectors. Audit the full file rather than only the token section. Search for raw color values, gradients, accent token names, colored heatmap/cell classes, and theme-specific overrides.

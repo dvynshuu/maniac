@@ -20,6 +20,7 @@ import { createId } from '../../utils/helpers';
 import { PROPERTY_TYPES } from '../../utils/constants';
 import { useEditorEngine } from '../../hooks/useEditorEngine';
 import PageEditor from '../Editor/PageEditor';
+import '../../styles/databaseViews.css';
 
 interface DataRowProps {
   row: any;

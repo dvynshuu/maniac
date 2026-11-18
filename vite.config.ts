@@ -60,6 +60,50 @@ function versionedServiceWorkerPlugin(): Plugin {
 export default defineConfig({
   plugins: [versionedServiceWorkerPlugin()],
   build: {
-    chunkSizeWarningLimit: 1000
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('react/') || id.includes('react-dom/') || id.includes('react-router-dom/')) {
+              return 'vendor-react';
+            }
+            if (id.includes('@tiptap') || id.includes('prosemirror')) {
+              return 'vendor-editor';
+            }
+            if (id.includes('@dnd-kit')) {
+              return 'vendor-dnd';
+            }
+            if (id.includes('dexie')) {
+              return 'vendor-db';
+            }
+            if (id.includes('katex')) {
+              return 'vendor-katex';
+            }
+            if (id.includes('mermaid') || id.includes('elkjs') || id.includes('dagre')) {
+              return 'vendor-mermaid';
+            }
+            if (id.includes('cytoscape') || id.includes('react-force-graph-2d') || id.includes('d3')) {
+              return 'vendor-graph';
+            }
+            if (id.includes('prismjs')) {
+              return 'vendor-prism';
+            }
+            if (id.includes('jszip')) {
+              return 'vendor-zip';
+            }
+            if (id.includes('yjs')) {
+              return 'vendor-crdt';
+            }
+            if (id.includes('@vercel/analytics') || id.includes('@vercel/speed-insights')) {
+              return 'vendor-telemetry';
+            }
+          }
+          if (id.includes('templatesData')) {
+            return 'templatesData';
+          }
+        }
+      }
+    }
   }
 });

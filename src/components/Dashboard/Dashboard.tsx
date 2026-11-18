@@ -510,10 +510,10 @@ function WorkspaceTab({ pages, navigate }: WorkspaceTabProps) {
       {/* Asymmetrical Workstation Split Grid */}
       <div className="dashboard-split-pane">
         
-        {/* LEFT COLUMN: Pinned Bento & Activity Ledger */}
+        {/* LEFT COLUMN: Priority Nodes & Activity Ledger */}
         <div className="dashboard-pane-left">
           
-          {/* Priority Pinned Bento Grid */}
+          {/* Priority Nodes */}
           <section className="workstation-section">
             <div className="section-header-machined">
               <div className="section-header-title-group">
@@ -526,58 +526,13 @@ function WorkspaceTab({ pages, navigate }: WorkspaceTabProps) {
             </div>
 
             {pinnedPages.length > 0 ? (
-              <div className="bento-matrix">
-                {/* Lead Card (Span 2 col) */}
-                <article 
-                  className="bento-tile bento-lead"
-                  onClick={() => navigate(`/app/page/${pinnedPages[0].id}`)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      navigate(`/app/page/${pinnedPages[0].id}`);
-                    }
-                  }}
-                >
-                  <div className="bento-tile-top">
-                    <div className="bento-node-badge">
-                      <EmojiIcon emoji={pinnedPages[0].icon || '📄'} size="20px" />
-                      <span className="bento-index-stamp">LEAD // 01</span>
-                    </div>
-                    <span className="bento-timestamp">
-                      {formatRelativeTime(pinnedPages[0].updatedAt)}
-                    </span>
-                  </div>
-
-                  <div className="bento-lead-content">
-                    <h3 className="bento-lead-title">
-                      {pinnedPages[0].title || 'Untitled Node'}
-                    </h3>
-                    <p className="bento-lead-snippet">
-                      {leadPageSnippet || 'Open this node to structure notes, relational tables, and research.'}
-                    </p>
-                  </div>
-
-                  <div className="bento-lead-footer">
-                    <span className="bento-tag">
-                      <FileText size={11} />
-                      <span>{leadBlockCount} BLOCKS</span>
-                    </span>
-                    <span className="bento-open-link">
-                      <span>Open Note</span>
-                      <ArrowUpRight size={13} />
-                    </span>
-                  </div>
-                </article>
-
-                {/* Secondary Pinned Cards */}
-                {pinnedPages.slice(1).map((page, idx) => (
-                  <article
+              <div className="priority-nodes-grid" role="list">
+                {pinnedPages.map((page, idx) => (
+                  <article 
                     key={page.id}
-                    className="bento-tile bento-sub"
+                    className={`priority-node-card ${idx === 0 ? 'priority-node-lead' : ''}`}
                     onClick={() => navigate(`/app/page/${page.id}`)}
-                    role="button"
+                    role="listitem"
                     tabIndex={0}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -586,29 +541,40 @@ function WorkspaceTab({ pages, navigate }: WorkspaceTabProps) {
                       }
                     }}
                   >
-                    <div className="bento-tile-top">
-                      <div className="bento-sub-icon">
-                        <EmojiIcon emoji={page.icon || '📄'} size="16px" />
+                    <div className="priority-node-header">
+                      <div className="priority-node-badge">
+                        <EmojiIcon emoji={page.icon || '📄'} size={idx === 0 ? '18px' : '16px'} />
+                        <h3 className="priority-node-title">{page.title || 'Untitled Node'}</h3>
                       </div>
-                      <span className="bento-index-stamp">0{idx + 2}</span>
+                      <span className="priority-node-timestamp">
+                        {formatRelativeTime(page.updatedAt)}
+                      </span>
                     </div>
 
-                    <h4 className="bento-sub-title">
-                      {page.title || 'Untitled Node'}
-                    </h4>
+                    {idx === 0 && (
+                      <p className="priority-node-snippet">
+                        {leadPageSnippet || 'Open this node to structure notes, relational tables, and research.'}
+                      </p>
+                    )}
 
-                    <div className="bento-sub-footer">
-                      <Clock size={11} />
-                      <span>{formatRelativeTime(page.updatedAt)}</span>
+                    <div className="priority-node-footer">
+                      <span className="priority-node-meta">
+                        <FileText size={11} />
+                        <span>{idx === 0 ? leadBlockCount : (page.blockCount || '—')} BLOCKS</span>
+                      </span>
+                      <span className="priority-node-open">
+                        <span>Open Note</span>
+                        <ArrowUpRight size={13} />
+                      </span>
                     </div>
                   </article>
                 ))}
               </div>
             ) : (
-              <div className="bento-empty-machined">
-                <Pin size={24} className="bento-empty-icon" />
-                <h3 className="bento-empty-title">No priority nodes docked</h3>
-                <p className="bento-empty-text">
+              <div className="priority-empty-state">
+                <Pin size={20} className="priority-empty-icon" />
+                <h3 className="priority-empty-title">No priority nodes docked</h3>
+                <p className="priority-empty-text">
                   Star or favorite key documents from the page options menu to dock them on your priority station.
                 </p>
                 <button className="telemetry-btn primary" onClick={handleCreateNew}>
