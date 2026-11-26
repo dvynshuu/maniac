@@ -3,6 +3,7 @@ import { User, HardDrive, LogOut, Settings as SettingsIcon, Shield, Edit2, Camer
 import { usePageStore } from '../../stores/pageStore';
 import { useSecurityStore } from '../../stores/securityStore';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { useUIStore } from '../../stores/uiStore';
 
 export function ProfilePopover({ onClose, onOpenSettings }) {
   const pages = usePageStore((s) => s.pages);
@@ -31,10 +32,20 @@ export function ProfilePopover({ onClose, onOpenSettings }) {
   const handleImageChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
+      useUIStore.getState().addToast('Please select a PNG, JPEG, GIF, or WebP image.', 'error');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      useUIStore.getState().addToast('Profile image must be under 2 MB.', 'error');
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = (event) => {
-      if (event.target?.result) {
-        setTempImage(event.target.result as string);
+      if (typeof event.target?.result === 'string' && event.target.result.startsWith('data:image/')) {
+        setTempImage(event.target.result);
       }
     };
     reader.readAsDataURL(file);

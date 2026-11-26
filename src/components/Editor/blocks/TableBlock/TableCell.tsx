@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { sanitize } from '../../../../utils/sanitizer';
 
 interface TableCellProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'onBlur' | 'onInput'> {
   value?: string;
@@ -17,8 +18,9 @@ export const TableCell = React.memo<TableCellProps>(({ value = '', onInput, onBl
   // Sync value from props to DOM, but only if it's different from the DOM's current HTML.
   // This prevents cursor/caret resetting during typing.
   useEffect(() => {
-    if (ref.current && ref.current.innerHTML !== value) {
-      ref.current.innerHTML = value;
+    const safeValue = sanitize(value || '');
+    if (ref.current && ref.current.innerHTML !== safeValue) {
+      ref.current.innerHTML = safeValue;
     }
   }, [value]);
 

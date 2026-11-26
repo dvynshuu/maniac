@@ -107,7 +107,7 @@ export const useBlockStore = create<BlockStore>()(
             if (b.content && typeof b.content === 'string') {
               if (SecurityService.isEncrypted(b.content)) {
                 const dec = await SecurityService.decrypt(b.content, key);
-                if (dec != null) content = dec;
+                content = dec != null ? dec : '🔒 Decryption Failed';
               } else {
                 content = b.content;
               }
@@ -246,27 +246,29 @@ useBlockStore.setState = (partial: any, replace?: any) => {
 
 // Performance listener: tracks fine-grained changes to invalidate derived caches
 useBlockStore.subscribe((state, prevState) => {
+  const mapChanged = state.blockMap !== prevState.blockMap;
+  const orderChanged = state.blockOrder !== prevState.blockOrder;
+  if (!mapChanged && !orderChanged) return;
+
   invalidateStore('blockStore');
 
   // Structural changes (insert, delete, reorder) invalidate both
-  if (state.blockOrder !== prevState.blockOrder) {
+  if (orderChanged) {
     invalidateStore('headings');
     invalidateStore('synced');
     return;
   }
 
-  // Content or property updates: check whether headings or synced blocks were touched
-  if (state.blockMap !== prevState.blockMap) {
+  // Content or property updates: check whether headings, synced blocks, or backlinks were touched
+  if (mapChanged) {
     let headingChanged = false;
     let syncedChanged = false;
 
-    // Fast O(1) path: if the user is typing in the focused block, inspect it directly
-    const focusId = state.focusBlockId;
-    if (focusId && state.blockMap[focusId] !== prevState.blockMap[focusId]) {
-      const cur = state.blockMap[focusId];
-      const prev = prevState.blockMap[focusId];
-      if (cur) {
-        if (!prev || cur.type !== prev.type) {
+    for (const id of state.blockOrder) {
+      const cur = state.blockMap[id];
+      const prev = prevState.blockMap[id];
+      if (cur !== prev) {
+        if (!cur || !prev || cur.type !== prev.type) {
           headingChanged = true;
           syncedChanged = true;
         } else {
@@ -285,43 +287,8 @@ useBlockStore.subscribe((state, prevState) => {
             syncedChanged = true;
           }
         }
-        if (cur.content !== prev?.content && cur.pageId) {
+        if (cur && cur.content !== prev?.content && cur.pageId) {
           scheduleIdleBacklinkIndex(cur.id, cur.pageId, cur.content, 350);
-        }
-      }
-    } else {
-      // Fallback for batch updates or un-focused mutations
-      for (const id of state.blockOrder) {
-        const cur = state.blockMap[id];
-        const prev = prevState.blockMap[id];
-        if (cur !== prev) {
-          if (!cur || !prev) {
-            headingChanged = true;
-            syncedChanged = true;
-            break;
-          }
-          if (cur.type !== prev.type) {
-            headingChanged = true;
-            syncedChanged = true;
-            break;
-          }
-          const isHeading =
-            cur.type === 'heading1' ||
-            cur.type === 'heading2' ||
-            cur.type === 'heading3' ||
-            cur.type === 'toggle_heading1' ||
-            cur.type === 'toggle_heading2' ||
-            cur.type === 'toggle_heading3';
-          if (isHeading && (cur.content !== prev.content || cur.properties?.level !== prev.properties?.level)) {
-            headingChanged = true;
-          }
-          const isSynced = cur.type === 'synced_block' || cur.type === 'synced_reference';
-          if (isSynced && (cur.properties?.sourceBlockId !== prev.properties?.sourceBlockId || cur.properties?.isOriginal !== prev.properties?.isOriginal)) {
-            syncedChanged = true;
-          }
-          if (cur.content !== prev.content && cur.pageId) {
-            scheduleIdleBacklinkIndex(cur.id, cur.pageId, cur.content, 350);
-          }
         }
       }
     }

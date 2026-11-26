@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { 
   Play, Plus, Check, Settings, Sparkles, Database, 
   FileText, CheckSquare, List, ChevronRight, X, Layers
@@ -60,10 +60,11 @@ export default function ButtonBlock({ block }: { block: any }) {
   const [configDbId, setConfigDbId] = useState(payload.databaseId || '');
 
   // Available databases in workspace
-  const databases = useDatabaseStore(s => Object.entries(s.databases).map(([id, db]) => ({
+  const databasesMap = useDatabaseStore(s => s.databases);
+  const databases = useMemo(() => Object.entries(databasesMap).map(([id, db]) => ({
     id,
     title: (db as any).title || `Database (${id.slice(0, 6)})`
-  })));
+  })), [databasesMap]);
 
   const handleExecute = async (e: React.MouseEvent) => {
     e.stopPropagation();

@@ -216,8 +216,8 @@ export function parseCsvFile(csvText, databaseId = '') {
       const rawCell = (rawRow[colIdx] || '').trim();
       let value = coerceValue(rawCell, prop.type);
 
-      // Map options to option IDs if select/multi_select
-      if (prop.type === 'select' && value && prop.config?.options) {
+      // Map options to option IDs if select/status/multi_select
+      if ((prop.type === 'select' || prop.type === 'status') && value && prop.config?.options) {
         const opt = prop.config.options.find(o => o.label.toLowerCase() === String(value).toLowerCase());
         if (opt) value = opt.id;
       } else if (prop.type === 'multi_select' && Array.isArray(value) && prop.config?.options) {

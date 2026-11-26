@@ -9,6 +9,7 @@
 import { parseMarkdownToBlocks } from '../parser/markdownParser.js';
 import { generateBlockId } from '../normalization/idGenerator.js';
 import { generateLexicalOrder } from '../../../utils/helpers.js';
+import { extractWords } from '../../../db/database.js';
 import { cleanNotionTitle, normalizePath, extractNotionUUID } from '../normalization/pathNormalizer.js';
 
 /**
@@ -62,7 +63,12 @@ export function buildAllBlocks(pages, contentMap, databaseBlocks = []) {
           matchingDb = dbBlocksByUuid.get(block._dbUuid);
         }
         if (!matchingDb && block._csvHref) {
-          const decodedHref = decodeURIComponent(block._csvHref);
+          let decodedHref = block._csvHref;
+          try {
+            decodedHref = decodeURIComponent(block._csvHref);
+          } catch {
+            decodedHref = block._csvHref;
+          }
           const normHref = normalizePath(decodedHref);
           const hrefUuid = extractNotionUUID(normHref);
           if (hrefUuid) {
@@ -79,20 +85,40 @@ export function buildAllBlocks(pages, contentMap, databaseBlocks = []) {
         }
 
         if (matchingDb) {
-          matchingDb.pageId = page.id;
-          matchingDb.parentId = block.parentId || null;
-          matchingDb.sortOrder = block.sortOrder;
-          matchingDb.orderKey = block.sortOrder;
-          matchingDb._placed = true;
-          resolvedBlocks.push(matchingDb);
+          if (matchingDb._placed) {
+            resolvedBlocks.push({
+              id: block.id,
+              pageId: page.id,
+              parentId: block.parentId || null,
+              type: 'linked_database',
+              content: matchingDb.content || '',
+              properties: { sourceDatabaseId: matchingDb.id },
+              sortOrder: block.sortOrder,
+              orderKey: block.sortOrder,
+              version: '1',
+              actorId: 'notion-importer',
+              updatedLogical: 1,
+              createdAt: block.createdAt || Date.now(),
+              updatedAt: block.updatedAt || Date.now(),
+              words: [],
+            });
+          } else {
+            matchingDb.pageId = page.id;
+            matchingDb.parentId = block.parentId || null;
+            matchingDb.sortOrder = block.sortOrder;
+            matchingDb.orderKey = block.sortOrder;
+            matchingDb._placed = true;
+            resolvedBlocks.push(matchingDb);
+          }
         } else {
           // If no matching database is found, keep as a text block link instead of dropping
+          const fallbackContent = `[${block._dbTitle || block.content}](${block._csvHref || ''})`;
           resolvedBlocks.push({
             id: block.id,
             pageId: page.id,
             parentId: block.parentId || null,
             type: 'text',
-            content: `[${block._dbTitle || block.content}](${block._csvHref || ''})`,
+            content: fallbackContent,
             properties: {},
             sortOrder: block.sortOrder,
             orderKey: block.sortOrder,
@@ -101,7 +127,7 @@ export function buildAllBlocks(pages, contentMap, databaseBlocks = []) {
             updatedLogical: 1,
             createdAt: block.createdAt || Date.now(),
             updatedAt: block.updatedAt || Date.now(),
-            words: 1,
+            words: extractWords(fallbackContent),
           });
         }
       } else {
@@ -155,7 +181,7 @@ export function buildAllBlocks(pages, contentMap, databaseBlocks = []) {
         updatedLogical: 1,
         createdAt: now,
         updatedAt: now,
-        words: 0,
+        words: [],
       });
     }
 

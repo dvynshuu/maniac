@@ -4,9 +4,40 @@
  * a lightweight "blob://<hash>" reference string.
  */
 import { db } from '../db/database';
+import { useSecurityStore } from '../stores/securityStore';
+import { encryptBlobTransferable, decryptBlobTransferable } from './cryptoWorker';
 
-// In-memory cache: hash → objectURL
+// In-memory cache: hash → objectURL (bounded to avoid unbounded memory growth)
+const MAX_URL_CACHE = 200;
 const urlCache = new Map<string, string>();
+
+/**
+ * Revokes all cached object URLs (e.g., on vault lock).
+ */
+export function revokeAllBlobUrls(): void {
+  for (const url of urlCache.values()) {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      // ignore in non-DOM test environments
+    }
+  }
+  urlCache.clear();
+}
+
+function setCachedUrl(hash: string, url: string): void {
+  if (urlCache.size >= MAX_URL_CACHE && !urlCache.has(hash)) {
+    const oldestKey = urlCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldUrl = urlCache.get(oldestKey);
+      urlCache.delete(oldestKey);
+      if (oldUrl) {
+        try { URL.revokeObjectURL(oldUrl); } catch { /* ignore */ }
+      }
+    }
+  }
+  urlCache.set(hash, url);
+}
 
 /**
  * Computes a hex SHA-256 hash of an ArrayBuffer.
@@ -18,28 +49,58 @@ async function hashBuffer(buffer: ArrayBuffer): Promise<string> {
 
 /**
  * Stores a File/Blob in the blobs table, deduplicating by content hash.
+ * Encrypts the blob payload when the vault is unlocked.
  */
 export async function storeBlob(file: File | Blob): Promise<string> {
   const buffer = await file.arrayBuffer();
   const hash = await hashBuffer(buffer);
+  const mimeType = file.type || 'application/octet-stream';
 
   const existing = await db.blobs.get(hash);
   if (!existing) {
-    await db.blobs.put({
-      hash,
-      blob: new Blob([buffer], { type: file.type || 'application/octet-stream' }),
-      mimeType: file.type || 'application/octet-stream',
-      size: buffer.byteLength,
-      createdAt: Date.now(),
-    } as any);
+    const key = useSecurityStore.getState().derivedKey;
+    if (key) {
+      const { buffer: encBuffer, iv } = await encryptBlobTransferable(buffer, key);
+      await db.blobs.put({
+        hash,
+        blob: new Blob([encBuffer], { type: 'application/octet-stream' }),
+        iv: Array.from(iv),
+        _isEncrypted: true,
+        mimeType,
+        size: buffer.byteLength,
+        createdAt: Date.now(),
+      } as any);
+    } else {
+      await db.blobs.put({
+        hash,
+        blob: new Blob([buffer], { type: mimeType }),
+        mimeType,
+        size: buffer.byteLength,
+        createdAt: Date.now(),
+      } as any);
+    }
   }
 
   return `blob://${hash}`;
 }
 
+async function resolveDecryptedBlob(record: any): Promise<Blob | null> {
+  if (!record || !record.blob) return null;
+  if (!record._isEncrypted) return record.blob;
+  const key = useSecurityStore.getState().derivedKey;
+  if (!key || !record.iv) return null;
+  try {
+    const cipherBuf = await record.blob.arrayBuffer();
+    const { buffer } = await decryptBlobTransferable(cipherBuf, new Uint8Array(record.iv), key);
+    return new Blob([buffer], { type: record.mimeType || 'application/octet-stream' });
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Resolves a "blob://<hash>" reference to a renderable object URL.
- * Uses an in-memory cache to avoid recreating URLs.
+ * Uses a bounded in-memory cache to avoid recreating URLs.
  */
 export async function loadBlobUrl(ref: string | null | undefined): Promise<string | null> {
   if (!ref) return null;
@@ -51,10 +112,11 @@ export async function loadBlobUrl(ref: string | null | undefined): Promise<strin
   if (urlCache.has(hash)) return urlCache.get(hash)!;
 
   const record: any = await db.blobs.get(hash);
-  if (!record || !record.blob) return null;
+  const resolvedBlob = await resolveDecryptedBlob(record);
+  if (!resolvedBlob) return null;
 
-  const url = URL.createObjectURL(record.blob);
-  urlCache.set(hash, url);
+  const url = URL.createObjectURL(resolvedBlob);
+  setCachedUrl(hash, url);
   return url;
 }
 
@@ -72,12 +134,13 @@ export async function blobRefToDataUrl(ref: string | null | undefined): Promise<
   if (!ref || !ref.startsWith('blob://')) return ref || null;
   const hash = ref.slice(7);
   const record: any = await db.blobs.get(hash);
-  if (!record || !record.blob) return null;
+  const resolvedBlob = await resolveDecryptedBlob(record);
+  if (!resolvedBlob) return null;
 
   return new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
     reader.onerror = () => resolve(null);
-    reader.readAsDataURL(record.blob);
+    reader.readAsDataURL(resolvedBlob);
   });
 }

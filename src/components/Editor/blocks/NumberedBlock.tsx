@@ -1,12 +1,18 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useCallback } from 'react';
 import UniversalTextEditor from './UniversalTextEditor';
 import { useBlockStore } from '../../../stores/blockStore';
 import { useChildBlockIds } from '../../../hooks/useChildBlockIds';
 
 export default function NumberedBlock({ block, index }: { block: any; index?: number }) {
   const depth = block.properties?.depth || 0;
-  // Subscribe strictly to direct siblings list, avoiding full-page O(N) cascades on typing
+  // Subscribe strictly to direct siblings list and their types, avoiding full-page O(N) cascades
   const siblingIds = useChildBlockIds(block.parentId);
+  const siblingTypesKey = useBlockStore(
+    useCallback(
+      (s) => siblingIds.map((id) => s.blockMap[id]?.type || '').join(','),
+      [siblingIds]
+    )
+  );
 
   const listIndex = useMemo(() => {
     if (block.properties?.listIndex) return block.properties.listIndex;
@@ -14,15 +20,14 @@ export default function NumberedBlock({ block, index }: { block: any; index?: nu
     const myIdx = siblingIds.indexOf(block.id);
     if (myIdx === -1) return (index ?? 0) + 1;
 
-    const { blockMap } = useBlockStore.getState();
+    const types = siblingTypesKey.split(',');
     let count = 1;
     for (let i = myIdx - 1; i >= 0; i--) {
-      const sibling = blockMap[siblingIds[i]];
-      if (!sibling || sibling.type !== 'numbered') break;
+      if (types[i] !== 'numbered') break;
       count++;
     }
     return count;
-  }, [siblingIds, block.id, block.properties?.listIndex, index]);
+  }, [siblingIds, siblingTypesKey, block.id, block.properties?.listIndex, index]);
 
   // Notion cycles: 1/2/3 → a/b/c → i/ii/iii
   const formatNumber = (num: number, d: number) => {

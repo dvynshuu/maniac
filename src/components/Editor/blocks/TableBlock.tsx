@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 
 import { createPortal } from 'react-dom';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
 import { sanitize } from '../../../utils/sanitizer';
-import { Plus, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Copy, Trash2, XCircle, Palette, Table, Columns, ChevronRight, ArrowLeft as BackIcon, Calculator, Download, Calendar, CheckSquare, Tag, CircleDot, Link, ExternalLink, Maximize2, MoreHorizontal } from 'lucide-react';
+import { Plus, Check, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Copy, Trash2, XCircle, Palette, Table, Columns, ChevronRight, ArrowLeft as BackIcon, Calculator, Download, Calendar, CheckSquare, Tag, CircleDot, Link, ExternalLink, Maximize2, MoreHorizontal } from 'lucide-react';
 import { evaluateFormula } from '../../../core/formulaEngine';
 import { getPlainText, createId } from '../../../utils/helpers';
 import TableCell from './TableBlock/TableCell';
@@ -15,8 +15,9 @@ const TableRowMenu = lazy(() => import('./TableBlock/TableRowMenu'));
 
 
 export default function TableBlock({ block }) {
+  const props = block?.properties || {};
   // True if block uses the new schema (no legacy `columns` field)
-  const isMigrated = !block.properties.columns;
+  const isMigrated = !props.columns;
 
   // Guard: only initialize from props on first mount so we never overwrite
   // live local state with a stale/partial block update from the store.
@@ -27,35 +28,35 @@ export default function TableBlock({ block }) {
   const isPendingSave = useRef(false);
 
   const [cells, setCells] = useState(() => {
-    if (isMigrated && Array.isArray(block.properties.cells) && block.properties.cells.length > 0) {
-      return block.properties.cells;
+    if (isMigrated && Array.isArray(props.cells) && props.cells.length > 0) {
+      return props.cells;
     }
     return [['', ''], ['', '']];
   });
   const [hasHeader, setHasHeader] = useState(
-    isMigrated ? (block.properties.hasHeader || false) : false
+    isMigrated ? (props.hasHeader || false) : false
   );
-  const [hasHeaderCol, setHasHeaderCol] = useState(block.properties.hasHeaderCol || false);
+  const [hasHeaderCol, setHasHeaderCol] = useState(props.hasHeaderCol || false);
   const [columnWidths, setColumnWidths] = useState(() => {
-    if (isMigrated && Array.isArray(block.properties.columnWidths) && block.properties.columnWidths.length > 0) {
-      return block.properties.columnWidths;
+    if (isMigrated && Array.isArray(props.columnWidths) && props.columnWidths.length > 0) {
+      return props.columnWidths;
     }
     return [200, 200];
   });
   const [rowHeights, setRowHeights] = useState(() => {
-    if (isMigrated && Array.isArray(block.properties.rowHeights) && block.properties.rowHeights.length > 0) {
-      return block.properties.rowHeights;
+    if (isMigrated && Array.isArray(props.rowHeights) && props.rowHeights.length > 0) {
+      return props.rowHeights;
     }
     return [32, 32];
   });
-  const [rowColors, setRowColors] = useState(block.properties.rowColors || {});
-  const [colColors, setColColors] = useState(block.properties.colColors || {});
-  const [colTypes, setColTypes] = useState(block.properties.colTypes || {});
-  const [colConfigs, setColConfigs] = useState(block.properties.colConfigs || {});
+  const [rowColors, setRowColors] = useState(props.rowColors || {});
+  const [colColors, setColColors] = useState(props.colColors || {});
+  const [colTypes, setColTypes] = useState(props.colTypes || {});
+  const [colConfigs, setColConfigs] = useState(props.colConfigs || {});
   const [typeMenuOpen, setTypeMenuOpen] = useState(false);
-  const [hasSummaryRow, setHasSummaryRow] = useState(block.properties.hasSummaryRow || false);
-  const [summaryRowConfigs, setSummaryRowConfigs] = useState(block.properties.summaryRowConfigs || {});
-  const [isFitToPage, setIsFitToPage] = useState(block.properties?.isFitToPage !== undefined ? block.properties.isFitToPage : true);
+  const [hasSummaryRow, setHasSummaryRow] = useState(props.hasSummaryRow || false);
+  const [summaryRowConfigs, setSummaryRowConfigs] = useState(props.summaryRowConfigs || {});
+  const [isFitToPage, setIsFitToPage] = useState(props.isFitToPage !== undefined ? props.isFitToPage : true);
   
   const [selectMenuCell, setSelectMenuCell] = useState(null); // { row, col, x, y, width }
   const [selectSearchQuery, setSelectSearchQuery] = useState('');
@@ -94,7 +95,8 @@ export default function TableBlock({ block }) {
   const [hoveredRowIndex, setHoveredRowIndex] = useState(null);
   const [hoveredColIndex, setHoveredColIndex] = useState(null);
 
-  const engine = useEditorEngine();
+  const tableContainerRef = useRef<HTMLDivElement | null>(null);
+  const engine = useEditorEngine(block.pageId);
   
   // One-time schema migration / initialization:
   // Only runs if this is a brand-new block (never initialized) that either
@@ -105,38 +107,39 @@ export default function TableBlock({ block }) {
     if (hasInitialized.current) return;
     hasInitialized.current = true;
 
+    const p = block?.properties || {};
     const needsMigration = !isMigrated; // old `columns`-based schema
     const needsInit = isMigrated && (
-      !block.properties.cells ||
-      !Array.isArray(block.properties.cells) ||
-      block.properties.cells.length === 0
+      !p.cells ||
+      !Array.isArray(p.cells) ||
+      p.cells.length === 0
     );
 
     if (needsMigration || needsInit) {
       // For a genuinely new / legacy block — write the default structure.
       // Preserve any cells that are already there if possible.
-      const safeCells = (isMigrated && Array.isArray(block.properties.cells) && block.properties.cells.length > 0)
-        ? block.properties.cells
+      const safeCells = (isMigrated && Array.isArray(p.cells) && p.cells.length > 0)
+        ? p.cells
         : [['', ''], ['', '']];
-      const safeWidths = (isMigrated && Array.isArray(block.properties.columnWidths) && block.properties.columnWidths.length > 0)
-        ? block.properties.columnWidths
+      const safeWidths = (isMigrated && Array.isArray(p.columnWidths) && p.columnWidths.length > 0)
+        ? p.columnWidths
         : safeCells[0].map(() => 200);
-      const safeHeights = (isMigrated && Array.isArray(block.properties.rowHeights) && block.properties.rowHeights.length > 0)
-        ? block.properties.rowHeights
+      const safeHeights = (isMigrated && Array.isArray(p.rowHeights) && p.rowHeights.length > 0)
+        ? p.rowHeights
         : safeCells.map(() => 32);
 
       engine.updateBlock(block.id, {
         properties: {
           cells: safeCells,
-          hasHeader: block.properties.hasHeader || false,
-          hasHeaderCol: block.properties.hasHeaderCol || false,
+          hasHeader: p.hasHeader || false,
+          hasHeaderCol: p.hasHeaderCol || false,
           columnWidths: safeWidths,
           rowHeights: safeHeights,
-          rowColors: block.properties.rowColors || {},
-          colColors: block.properties.colColors || {},
-          colTypes: block.properties.colTypes || {},
-          colConfigs: block.properties.colConfigs || {},
-          isFitToPage: block.properties?.isFitToPage !== undefined ? block.properties.isFitToPage : true,
+          rowColors: p.rowColors || {},
+          colColors: p.colColors || {},
+          colTypes: p.colTypes || {},
+          colConfigs: p.colConfigs || {},
+          isFitToPage: p.isFitToPage !== undefined ? p.isFitToPage : true,
         }
       });
     }
@@ -173,25 +176,26 @@ const isArraysEqual = (arr1, arr2) => {
     // is already ahead of what the store will reflect after the save.
     if (isPendingSave.current) return;
 
-    if (Array.isArray(block.properties.cells) && block.properties.cells.length > 0) {
-      setCells(prev => isCellsEqual(prev, block.properties.cells) ? prev : block.properties.cells);
+    const p = block?.properties || {};
+    if (Array.isArray(p.cells) && p.cells.length > 0) {
+      setCells(prev => isCellsEqual(prev, p.cells) ? prev : p.cells);
     }
-    if (Array.isArray(block.properties.columnWidths) && block.properties.columnWidths.length > 0) {
-      setColumnWidths(prev => isArraysEqual(prev, block.properties.columnWidths) ? prev : block.properties.columnWidths);
+    if (Array.isArray(p.columnWidths) && p.columnWidths.length > 0) {
+      setColumnWidths(prev => isArraysEqual(prev, p.columnWidths) ? prev : p.columnWidths);
     }
-    if (Array.isArray(block.properties.rowHeights) && block.properties.rowHeights.length > 0) {
-      setRowHeights(prev => isArraysEqual(prev, block.properties.rowHeights) ? prev : block.properties.rowHeights);
+    if (Array.isArray(p.rowHeights) && p.rowHeights.length > 0) {
+      setRowHeights(prev => isArraysEqual(prev, p.rowHeights) ? prev : p.rowHeights);
     }
-    if (block.properties.hasHeader !== undefined) setHasHeader(block.properties.hasHeader);
-    if (block.properties.hasHeaderCol !== undefined) setHasHeaderCol(block.properties.hasHeaderCol);
-    if (block.properties.rowColors) setRowColors(block.properties.rowColors);
-    if (block.properties.colColors) setColColors(block.properties.colColors);
-    if (block.properties.colTypes) setColTypes(block.properties.colTypes);
-    if (block.properties.colConfigs) setColConfigs(block.properties.colConfigs);
-    if (block.properties.hasSummaryRow !== undefined) setHasSummaryRow(block.properties.hasSummaryRow);
-    if (block.properties.summaryRowConfigs) setSummaryRowConfigs(block.properties.summaryRowConfigs);
-    if (block.properties.isFitToPage !== undefined) setIsFitToPage(block.properties.isFitToPage);
-  }, [block._isDecrypting, block.properties.cells, block.properties.columnWidths, block.properties.rowHeights, block.properties.hasHeader, block.properties.hasHeaderCol, block.properties.rowColors, block.properties.colColors, block.properties.colTypes, block.properties.colConfigs, block.properties.hasSummaryRow, block.properties.summaryRowConfigs, block.properties.isFitToPage]);
+    if (p.hasHeader !== undefined) setHasHeader(p.hasHeader);
+    if (p.hasHeaderCol !== undefined) setHasHeaderCol(p.hasHeaderCol);
+    if (p.rowColors) setRowColors(p.rowColors);
+    if (p.colColors) setColColors(p.colColors);
+    if (p.colTypes) setColTypes(p.colTypes);
+    if (p.colConfigs) setColConfigs(p.colConfigs);
+    if (p.hasSummaryRow !== undefined) setHasSummaryRow(p.hasSummaryRow);
+    if (p.summaryRowConfigs) setSummaryRowConfigs(p.summaryRowConfigs);
+    if (p.isFitToPage !== undefined) setIsFitToPage(p.isFitToPage);
+  }, [block._isDecrypting, block.properties]);
 
   // Handle pending focus on cell updates
   useEffect(() => {
@@ -208,30 +212,49 @@ const isArraysEqual = (arr1, arr2) => {
     }
   }, [cells, pendingFocus, block._isDecrypting]);
 
-  const saveTimerRef = useRef(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingUnlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSaveArgsRef = useRef<any[] | null>(null);
 
   const cancelDebouncedSave = () => {
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    if (pendingUnlockTimerRef.current) {
+      clearTimeout(pendingUnlockTimerRef.current);
+      pendingUnlockTimerRef.current = null;
+    }
+    pendingSaveArgsRef.current = null;
     isPendingSave.current = false;
   };
 
   const debouncedSave = (newCells, newHeader = hasHeader, newHeaderCol = hasHeaderCol, newWidths = columnWidths, newHeights = rowHeights, newRowColors = rowColors, newColColors = colColors, newColTypes = colTypes, newColConfigs = colConfigs, newHasSummary = hasSummaryRow, newSummaryConfigs = summaryRowConfigs, newFitToPage = isFitToPage) => {
     cancelDebouncedSave();
     isPendingSave.current = true;
+    const args = [newCells, newHeader, newHeaderCol, newWidths, newHeights, newRowColors, newColColors, newColTypes, newColConfigs, newHasSummary, newSummaryConfigs, newFitToPage];
+    pendingSaveArgsRef.current = args;
     saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      pendingSaveArgsRef.current = null;
       const sanitizedCells = newCells.map(row => row.map(cell => sanitize(cell)));
       save(sanitizedCells, newHeader, newHeaderCol, newWidths, newHeights, newRowColors, newColColors, newColTypes, newColConfigs, newHasSummary, newSummaryConfigs, newFitToPage);
       // Release the pending-save lock after a short delay to let the store
       // update settle, so the sync effect can resume for external changes.
-      setTimeout(() => { isPendingSave.current = false; }, 300);
+      pendingUnlockTimerRef.current = setTimeout(() => {
+        pendingUnlockTimerRef.current = null;
+        isPendingSave.current = false;
+      }, 300);
     }, 500);
   };
 
   useEffect(() => {
     return () => {
+      if (saveTimerRef.current && pendingSaveArgsRef.current) {
+        const [c, ...rest] = pendingSaveArgsRef.current;
+        const sanitizedCells = c.map(row => row.map(cell => sanitize(cell)));
+        save(sanitizedCells, ...rest);
+      }
       cancelDebouncedSave();
     };
   }, []);
@@ -651,6 +674,9 @@ const isArraysEqual = (arr1, arr2) => {
     if (!selectionStart || !selectionEnd) return;
     
     const active = document.activeElement;
+    if (active && tableContainerRef.current && !tableContainerRef.current.contains(active) && active !== document.body) {
+      return;
+    }
     const isEditing = active && (
       active.getAttribute('contenteditable') === 'true' ||
       active.tagName === 'INPUT' ||
@@ -694,6 +720,9 @@ const isArraysEqual = (arr1, arr2) => {
   const handleRangeCopy = useCallback((e) => {
     if (!selectionStart || !selectionEnd) return;
     const active = document.activeElement;
+    if (active && tableContainerRef.current && !tableContainerRef.current.contains(active) && active !== document.body) {
+      return;
+    }
     const isEditing = active && (
       active.getAttribute('contenteditable') === 'true' ||
       active.tagName === 'INPUT' ||
@@ -833,6 +862,7 @@ const isArraysEqual = (arr1, arr2) => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
     closeMenu();
   };
 
@@ -1003,7 +1033,8 @@ const isArraysEqual = (arr1, arr2) => {
     const rowCount = cells.length;
     if (r >= 0 && r < rowCount && c >= 0 && c < colCount) {
       if (colTypes[c] === 'formula') return false;
-      const el = document.querySelector(`.table-cell-editable[data-row="${r}"][data-col="${c}"]`);
+      const root = tableContainerRef.current || document;
+      const el = root.querySelector(`.table-cell-editable[data-row="${r}"][data-col="${c}"]`);
       if (el) {
         placeCaretAtEnd(el);
         return true;
@@ -1015,6 +1046,7 @@ const isArraysEqual = (arr1, arr2) => {
   const focusNextCell = (startRow, startCol, direction = 'forward') => {
     const colCount = cells[0].length;
     const rowCount = cells.length;
+    const root = tableContainerRef.current || document;
     
     let currRow = startRow;
     let currCol = startCol;
@@ -1022,7 +1054,7 @@ const isArraysEqual = (arr1, arr2) => {
     while (currRow >= 0 && currRow < rowCount) {
       if (direction === 'forward') {
         if (colTypes[currCol] !== 'formula' || (currRow === 0 && hasHeader)) {
-          const el = document.querySelector(`.table-cell-editable[data-row="${currRow}"][data-col="${currCol}"]`);
+          const el = root.querySelector(`.table-cell-editable[data-row="${currRow}"][data-col="${currCol}"]`);
           if (el) {
             placeCaretAtEnd(el);
             return true;
@@ -1035,7 +1067,7 @@ const isArraysEqual = (arr1, arr2) => {
         }
       } else {
         if (colTypes[currCol] !== 'formula' || (currRow === 0 && hasHeader)) {
-          const el = document.querySelector(`.table-cell-editable[data-row="${currRow}"][data-col="${currCol}"]`);
+          const el = root.querySelector(`.table-cell-editable[data-row="${currRow}"][data-col="${currCol}"]`);
           if (el) {
             placeCaretAtEnd(el);
             return true;
@@ -1571,38 +1603,43 @@ const isArraysEqual = (arr1, arr2) => {
   };
 
   useEffect(() => {
+    if (resizingCol === null && resizingRow === null) return;
+
     const onMouseMove = (e) => {
       if (resizingCol !== null) {
-        const delta = e.clientX - resizerRef.current.startX;
-        const newWidths = [...columnWidths];
-        newWidths[resizingCol] = Math.max(50, resizerRef.current.startSize + delta);
-        setColumnWidths(newWidths);
+        const delta = e.clientX - (resizerRef.current.startX || 0);
+        const nextWidth = Math.max(50, resizerRef.current.startSize + delta);
+        setColumnWidths(prev => {
+          const newWidths = [...prev];
+          newWidths[resizingCol] = nextWidth;
+          return newWidths;
+        });
       } else if (resizingRow !== null) {
-        const delta = e.clientY - resizerRef.current.startY;
-        const newHeights = [...rowHeights];
-        newHeights[resizingRow] = Math.max(30, resizerRef.current.startSize + delta);
-        setRowHeights(newHeights);
+        const delta = e.clientY - (resizerRef.current.startY || 0);
+        const nextHeight = Math.max(30, resizerRef.current.startSize + delta);
+        setRowHeights(prev => {
+          const newHeights = [...prev];
+          newHeights[resizingRow] = nextHeight;
+          return newHeights;
+        });
       }
     };
 
     const onMouseUp = () => {
-      if (resizingCol !== null || resizingRow !== null) {
-        save(cells, hasHeader, hasHeaderCol, columnWidths, rowHeights);
-      }
+      const latest = latestPropsRef.current;
+      save(latest.cells, latest.hasHeader, latest.hasHeaderCol, latest.columnWidths, latest.rowHeights);
       setResizingCol(null);
       setResizingRow(null);
     };
 
-    if (resizingCol !== null || resizingRow !== null) {
-      window.addEventListener('mousemove', onMouseMove);
-      window.addEventListener('mouseup', onMouseUp);
-    }
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
 
     return () => {
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
     };
-  }, [resizingCol, resizingRow, columnWidths, rowHeights, cells, hasHeader, hasHeaderCol]);
+  }, [resizingCol, resizingRow]);
 
   // Format updated date
   const formatUpdatedAt = () => {
@@ -1645,7 +1682,7 @@ const isArraysEqual = (arr1, arr2) => {
   }
 
   return (
-    <div className="notion-table-container">
+    <div className="notion-table-container" ref={tableContainerRef} tabIndex={-1}>
       {/* Backdrop overlay to close context menus and selection */}
       {(colMenu || rowMenu) && (
         <div className="table-menu-backdrop" onClick={closeMenu} />
@@ -1675,7 +1712,7 @@ const isArraysEqual = (arr1, arr2) => {
               const menuWidth = 240;
               const targetLeft = rect.left + window.scrollX - 180;
               const safeLeft = Math.max(window.scrollX + 10, Math.min(window.scrollX + window.innerWidth - menuWidth - 10, targetLeft));
-              setRowMenu({ index: 0, y: rect.bottom + window.scrollY + 6, left: safeLeft });
+              setRowMenu({ index: 0, isTableMenu: true, y: rect.bottom + window.scrollY + 6, left: safeLeft });
             }}
             title="Table options"
           >
@@ -1908,26 +1945,15 @@ const isArraysEqual = (arr1, arr2) => {
                                 )}
                               </div>
                             </div>
-                          ) : (colTypes[colIndex] === 'select' || colTypes[colIndex] === 'status') && !isHeaderRow ? (
+                          ) : (colTypes[colIndex] === 'select' || colTypes[colIndex] === 'multi-select' || colTypes[colIndex] === 'status') && !isHeaderRow ? (
                             (() => {
                               const optVal = getPlainText(cell).trim();
+                              const isMultiSelect = colTypes[colIndex] === 'multi-select';
                               const colConfig = colConfigs[colIndex] || {};
                               const options = colConfig.options || [];
-                              const matchedOption = options.find(o => o.value === optVal);
-
-                              const tagStyle = matchedOption ? {
-                                background: matchedOption.bg || 'var(--bg-secondary)',
-                                color: matchedOption.color || 'var(--text-primary)',
-                                padding: '1px 6px',
-                                borderRadius: '12px',
-                                fontSize: '11.5px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                fontWeight: '500'
-                              } : {
-                                color: 'var(--text-tertiary)',
-                                fontSize: '11.5px'
-                              };
+                              const selectedTags = isMultiSelect
+                                ? optVal.split(',').map(s => s.trim()).filter(Boolean)
+                                : (optVal ? [optVal] : []);
 
                               return (
                                 <div 
@@ -1950,12 +1976,30 @@ const isArraysEqual = (arr1, arr2) => {
                                     minHeight: '26px',
                                     display: 'flex',
                                     alignItems: 'center',
+                                    flexWrap: 'wrap',
+                                    gap: '4px',
                                     width: '100%',
                                     cursor: 'pointer'
                                   }}
                                 >
-                                  {optVal ? (
-                                    <span style={tagStyle}>{optVal}</span>
+                                  {selectedTags.length > 0 ? (
+                                    selectedTags.map((tagVal, idx) => {
+                                      const matchedOption = options.find(o => o.value === tagVal);
+                                      const tagStyle = matchedOption ? {
+                                        background: matchedOption.bg || 'var(--bg-secondary)',
+                                        color: matchedOption.color || 'var(--text-primary)',
+                                        padding: '1px 6px',
+                                        borderRadius: '12px',
+                                        fontSize: '11.5px',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        fontWeight: '500'
+                                      } : {
+                                        color: 'var(--text-tertiary)',
+                                        fontSize: '11.5px'
+                                      };
+                                      return <span key={`${tagVal}-${idx}`} style={tagStyle}>{tagVal}</span>;
+                                    })
                                   ) : (
                                     <span style={{ color: 'var(--text-tertiary)', fontSize: '12px' }}>Empty select</span>
                                   )}
@@ -1965,7 +2009,16 @@ const isArraysEqual = (arr1, arr2) => {
                           ) : colTypes[colIndex] === 'date' && !isHeaderRow ? (
                             (() => {
                               const dateVal = getPlainText(cell).trim();
-                              const formattedDate = dateVal ? new Date(dateVal).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+                              let formattedDate = '';
+                              if (dateVal) {
+                                const m = dateVal.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                                const parsedDate = m
+                                  ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+                                  : new Date(dateVal);
+                                formattedDate = !isNaN(parsedDate.getTime())
+                                  ? parsedDate.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+                                  : dateVal;
+                              }
                               const isEditing = editingDateCell?.row === rowIndex && editingDateCell?.col === colIndex;
 
                               if (isEditing) {
@@ -2362,6 +2415,11 @@ const isArraysEqual = (arr1, arr2) => {
 
               {/* Existing Options */}
               {(() => {
+                const isMultiSelect = colTypes[selectMenuCell.col] === 'multi-select';
+                const currentRaw = getPlainText(cells[selectMenuCell.row]?.[selectMenuCell.col] || '').trim();
+                const currentSelected = isMultiSelect
+                  ? currentRaw.split(',').map(s => s.trim()).filter(Boolean)
+                  : (currentRaw ? [currentRaw] : []);
                 const selectColConfig = colConfigs[selectMenuCell.col] || {};
                 const options = selectColConfig.options || [];
                 const filtered = options.filter(o => 
@@ -2370,35 +2428,47 @@ const isArraysEqual = (arr1, arr2) => {
 
                 return (
                   <>
-                    {filtered.map(opt => (
-                      <div
-                        key={opt.value}
-                        onClick={() => {
-                          handleCellInput(selectMenuCell.row, selectMenuCell.col, opt.value);
-                          setSelectMenuCell(null);
-                          setSelectSearchQuery('');
-                        }}
-                        style={{
-                          padding: '6px 8px',
-                          borderRadius: '4px',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          background: 'transparent',
-                        }}
-                        onMouseEnter={e => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)'}
-                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                      >
-                        <span style={{
-                          background: opt.bg,
-                          color: opt.color,
-                          padding: '2px 8px',
-                          borderRadius: '12px',
-                          fontSize: '12px',
-                          fontWeight: '500'
-                        }}>{opt.value}</span>
-                      </div>
-                    ))}
+                    {filtered.map(opt => {
+                      const isChecked = currentSelected.includes(opt.value);
+                      return (
+                        <div
+                          key={opt.value}
+                          onClick={() => {
+                            if (isMultiSelect) {
+                              const nextTags = isChecked
+                                ? currentSelected.filter(v => v !== opt.value)
+                                : [...currentSelected, opt.value];
+                              handleCellInput(selectMenuCell.row, selectMenuCell.col, nextTags.join(', '));
+                            } else {
+                              handleCellInput(selectMenuCell.row, selectMenuCell.col, opt.value);
+                              setSelectMenuCell(null);
+                              setSelectSearchQuery('');
+                            }
+                          }}
+                          style={{
+                            padding: '6px 8px',
+                            borderRadius: '4px',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            background: isChecked ? 'rgba(255, 255, 255, 0.06)' : 'transparent',
+                          }}
+                          onMouseEnter={e => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)'}
+                          onMouseLeave={e => e.currentTarget.style.background = isChecked ? 'rgba(255, 255, 255, 0.06)' : 'transparent'}
+                        >
+                          <span style={{
+                            background: opt.bg,
+                            color: opt.color,
+                            padding: '2px 8px',
+                            borderRadius: '12px',
+                            fontSize: '12px',
+                            fontWeight: '500'
+                          }}>{opt.value}</span>
+                          {isMultiSelect && isChecked && <Check size={12} style={{ opacity: 0.8 }} />}
+                        </div>
+                      );
+                    })}
 
                     {/* Create New Option */}
                     {selectSearchQuery.trim() && !options.some(o => o.value.toLowerCase() === selectSearchQuery.trim().toLowerCase()) && (
@@ -2419,13 +2489,18 @@ const isArraysEqual = (arr1, arr2) => {
                               options: updatedOptions
                             }
                           };
+                          const nextCellValue = isMultiSelect
+                            ? [...currentSelected, newVal].join(', ')
+                            : newVal;
                           const nextCells = [...cells];
                           nextCells[selectMenuCell.row] = [...nextCells[selectMenuCell.row]];
-                          nextCells[selectMenuCell.row][selectMenuCell.col] = newVal;
+                          nextCells[selectMenuCell.row][selectMenuCell.col] = nextCellValue;
                           setCells(nextCells);
                           save(nextCells, hasHeader, hasHeaderCol, columnWidths, rowHeights, rowColors, colColors, colTypes, nextConfigs);
-                          setSelectMenuCell(null);
                           setSelectSearchQuery('');
+                          if (!isMultiSelect) {
+                            setSelectMenuCell(null);
+                          }
                         }}
                         style={{
                           padding: '6px 8px',

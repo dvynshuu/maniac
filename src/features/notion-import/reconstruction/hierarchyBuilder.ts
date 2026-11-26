@@ -149,7 +149,7 @@ export function buildHierarchy(indexEntries, databases = [], databaseRows = [], 
   }
 
   // 5. Detect and break any circular parent references
-  const visited = new Set();
+  const pageById = new Map(pages.map(p => [p.id, p]));
   for (const page of pages) {
     let curr = page;
     const pathSet = new Set();
@@ -162,7 +162,7 @@ export function buildHierarchy(indexEntries, databases = [], databaseRows = [], 
         break;
       }
       pathSet.add(curr.id);
-      curr = pages.find(p => p.id === curr.parentId);
+      curr = pageById.get(curr.parentId);
     }
   }
 

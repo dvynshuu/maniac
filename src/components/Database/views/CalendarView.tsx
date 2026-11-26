@@ -1,6 +1,19 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { PROPERTY_TYPES } from '../../../utils/constants';
+
+function parseCalendarDate(val: any): Date | null {
+  if (!val) return null;
+  const raw = typeof val === 'object' ? (val.start ?? val.date ?? '') : val;
+  if (!raw) return null;
+  const str = String(raw).trim();
+  const isoDateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+  if (isoDateOnly) {
+    return new Date(Number(isoDateOnly[1]), Number(isoDateOnly[2]) - 1, Number(isoDateOnly[3]));
+  }
+  const d = new Date(str);
+  return isNaN(d.getTime()) ? null : d;
+}
 
 export default function CalendarView({ 
   schema, 
@@ -21,6 +34,14 @@ export default function CalendarView({
   const [selectedDatePropId, setSelectedDatePropId] = useState(
     dateProperties[0]?.id || schema.find(p => p.name?.toLowerCase().includes('date'))?.id || schema[0]?.id
   );
+
+  useEffect(() => {
+    if (!schema.some(p => p.id === selectedDatePropId)) {
+      setSelectedDatePropId(
+        dateProperties[0]?.id || schema.find(p => p.name?.toLowerCase().includes('date'))?.id || schema[0]?.id
+      );
+    }
+  }, [schema, dateProperties, selectedDatePropId]);
 
   const dateProperty = useMemo(() => {
     return schema.find(p => p.id === selectedDatePropId) || dateProperties[0];
@@ -56,8 +77,8 @@ export default function CalendarView({
 
       let dateKey = '';
       try {
-        const d = new Date(val);
-        if (!isNaN(d.getTime())) {
+        const d = parseCalendarDate(val);
+        if (d) {
           const y = d.getFullYear();
           const m = String(d.getMonth() + 1).padStart(2, '0');
           const day = String(d.getDate()).padStart(2, '0');
@@ -83,10 +104,8 @@ export default function CalendarView({
     onAddRow(overrides);
   };
 
-  const todayStr = useMemo(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  }, []);
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
   return (
     <div className="calendar-view-container">

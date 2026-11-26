@@ -62,10 +62,29 @@ const syncReciprocalRelation = async (blockId: string, rowId: string, propertyId
   const targetStore = useDatabaseStore.getState();
 
   if (!targetStore.databases[relatedDatabaseId]) {
-    const block = await db.blocks.get(relatedDatabaseId);
-    if (block) {
-      await targetStore.initializeDatabase(relatedDatabaseId, block.properties?.schema || [], []);
+    let targetSchema: DatabaseProperty[] = [];
+    const memBlock = useBlockStore.getState().getBlock(relatedDatabaseId);
+    if (memBlock && memBlock.properties && typeof memBlock.properties === 'object') {
+      targetSchema = memBlock.properties.schema || [];
+    } else {
+      const dbBlock = await db.blocks.get(relatedDatabaseId);
+      if (dbBlock) {
+        let props: any = dbBlock.properties;
+        const key = useSecurityStore.getState().derivedKey;
+        if (dbBlock._isEncrypted && key && typeof props === 'string' && SecurityService.isEncrypted(props)) {
+          try {
+            const dec = await SecurityService.decrypt(props, key);
+            props = dec ? JSON.parse(dec) : {};
+          } catch {
+            props = {};
+          }
+        } else if (typeof props === 'string') {
+          try { props = JSON.parse(props); } catch { props = {}; }
+        }
+        targetSchema = props?.schema || [];
+      }
     }
+    await targetStore.initializeDatabase(relatedDatabaseId, targetSchema, []);
   }
 
   const updateTargetCell = async (targetRowId: string, isAdd: boolean) => {
@@ -117,6 +136,7 @@ const syncReciprocalRelation = async (blockId: string, rowId: string, propertyId
 };
 
 const EMPTY_ARRAY: any[] = [];
+const pendingCellWrites = new Map<string, Promise<any>>();
 
 const DEFAULT_SCHEMA: DatabaseProperty[] = [
   {
@@ -162,9 +182,9 @@ export const useDatabaseStore = create<DatabaseStore>((set, get) => ({
       databases: {
         ...state.databases,
         [blockId]: {
-          schema: activeSchema || DEFAULT_SCHEMA,
-          rows: [],
           ...state.databases[blockId],
+          schema: state.databases[blockId]?.schema || activeSchema || DEFAULT_SCHEMA,
+          rows: state.databases[blockId]?.rows || [],
           loading: true
         }
       }
@@ -247,7 +267,10 @@ export const useDatabaseStore = create<DatabaseStore>((set, get) => ({
             const cellsToInsert = Object.entries(oldVals).map(([propId, val]) => ({
               id: `${r.id}_${propId}`, rowId: r.id, blockId, propertyId: propId, value: val, createdAt: Date.now(), updatedAt: Date.now()
             }));
-            if (cellsToInsert.length > 0) await db.database_cells.bulkPut(cellsToInsert);
+            if (cellsToInsert.length > 0) {
+              const encryptedCells = await Promise.all(cellsToInsert.map(encryptCellForDB));
+              await db.database_cells.bulkPut(encryptedCells);
+            }
           }
           delete (r as any).values;
           delete (r as any)._isEncrypted;
@@ -331,7 +354,7 @@ export const useDatabaseStore = create<DatabaseStore>((set, get) => ({
         [blockId]: {
           ...current,
           ...updates,
-          initialized: state.databases[blockId]?.initialized || !!updates.rows || !!updates.schema,
+          initialized: state.databases[blockId]?.initialized || !!updates.rows,
           lastUpdate: Date.now()
         }
       }
@@ -406,7 +429,7 @@ export const useDatabaseStore = create<DatabaseStore>((set, get) => ({
     get()._updateLocal(blockId, { schema: newSchema, rows: updatedRows });
     await get()._immediateSave(blockId, { schema: newSchema });
 
-    await db.database_cells.where('propertyId').equals(propertyId).delete();
+    await db.database_cells.where('blockId').equals(blockId).and(c => c.propertyId === propertyId).delete();
   },
 
   reorderProperties: async (blockId, sourceIndex, destinationIndex) => {
@@ -499,13 +522,17 @@ export const useDatabaseStore = create<DatabaseStore>((set, get) => ({
       }).catch(err => console.error('Failed to sync database cell to page:', err));
     }
 
-    // Background save to isolated table
+    // Background save to isolated table (serialized per cell to prevent out-of-order overwrites)
     if (updatedRow) {
       const targetRow = updatedRow as DatabaseRow;
-      const cell = { id: `${rowId}_${propertyId}`, rowId, blockId, propertyId, value, createdAt: Date.now(), updatedAt: targetRow.updatedAt };
-      encryptCellForDB(cell).then(encryptedCell => {
-        db.database_cells.put(encryptedCell);
-      });
+      const cellKey = `${rowId}_${propertyId}`;
+      const cell = { id: cellKey, rowId, blockId, propertyId, value, createdAt: Date.now(), updatedAt: targetRow.updatedAt };
+      const prevWrite = pendingCellWrites.get(cellKey) || Promise.resolve();
+      const nextWrite = prevWrite
+        .then(() => encryptCellForDB(cell))
+        .then(encryptedCell => db.database_cells.put(encryptedCell))
+        .catch(err => console.error('[databaseStore] Failed to persist cell update:', err));
+      pendingCellWrites.set(cellKey, nextWrite);
 
       // Reciprocal sync
       syncReciprocalRelation(blockId, rowId, propertyId, value, oldValue);

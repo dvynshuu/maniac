@@ -11,8 +11,12 @@ export default function FieldRenderer({ field, value, onChange, readonly }: { fi
                 return value ? 'Yes' : 'No';
             case TRACKER_FIELD_TYPES.SELECT:
                 return <span className="tag" style={{ background: 'var(--bg-active)' }}>{value}</span>;
-            case TRACKER_FIELD_TYPES.DATE:
-                return new Date(value).toLocaleDateString();
+            case TRACKER_FIELD_TYPES.DATE: {
+                const str = String(value).trim();
+                const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+                const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(value);
+                return isNaN(d.getTime()) ? String(value) : d.toLocaleDateString();
+            }
             default:
                 return <span>{value}</span>;
         }
@@ -36,7 +40,7 @@ export default function FieldRenderer({ field, value, onChange, readonly }: { fi
                 <input 
                     type="number" 
                     className="input" 
-                    value={value || ''} 
+                    value={value ?? ''} 
                     onChange={e => onChange?.(e.target.value)} 
                     placeholder="Enter number..."
                 />

@@ -253,13 +253,19 @@ export function normalizeBlock(raw: any, fallbackPageId = ''): Block {
   }
   const now = Date.now();
   const sortOrder = String(raw.sortOrder || raw.orderKey || 'm');
+  const hasEncryptedProps = typeof raw.properties === 'string' && raw.properties.startsWith('menc:');
+  const properties = hasEncryptedProps
+    ? raw.properties
+    : (raw.properties && typeof raw.properties === 'object' && !Array.isArray(raw.properties))
+      ? raw.properties
+      : {};
   return {
     id: String(raw.id || createId()),
     pageId: String(raw.pageId || fallbackPageId),
     parentId: raw.parentId ? String(raw.parentId) : null,
     type: String(raw.type || 'text') as BlockType,
     content: typeof raw.content === 'string' ? raw.content : '',
-    properties: (raw.properties && typeof raw.properties === 'object' && !Array.isArray(raw.properties)) ? raw.properties : {},
+    properties,
     richText: Array.isArray(raw.richText) ? raw.richText : [],
     sortOrder,
     orderKey: sortOrder,

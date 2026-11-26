@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useTrackerStore } from '../../stores/trackerStore';
+import { useTrackerStore, decryptEntryFromDB } from '../../stores/trackerStore';
 import { useEditorEngine } from '../../hooks/useEditorEngine';
 import { Database, LayoutGrid, List, Plus, Settings, Calendar } from 'lucide-react';
 import TrackerTable from './TrackerTable';
@@ -11,6 +11,7 @@ import '../../styles/trackerBlock.css';
 
 export default function TrackerBlock({ block }) {
     const trackers = useTrackerStore(s => s.trackers);
+    const storeEntries = useTrackerStore(s => s.entries);
     const addTracker = useTrackerStore(s => s.addTracker);
     const updateTracker = useTrackerStore(s => s.updateTracker);
     
@@ -29,11 +30,14 @@ export default function TrackerBlock({ block }) {
     
     useEffect(() => {
         if (!trackerId) return;
-        import('../../db/database').then(({ db }) => {
-            db.tracker_entries.where('trackerId').equals(trackerId).reverse().sortBy('createdAt')
-              .then(setLocalEntries);
+        let active = true;
+        import('../../db/database').then(async ({ db }) => {
+            const raw = await db.tracker_entries.where('trackerId').equals(trackerId).reverse().sortBy('createdAt');
+            const decrypted = await Promise.all(raw.map(decryptEntryFromDB));
+            if (active) setLocalEntries(decrypted);
         });
-    }, [trackerId, entryModalOpen]);
+        return () => { active = false; };
+    }, [trackerId, entryModalOpen, storeEntries]);
 
     if (!trackerId || !tracker) {
         return (

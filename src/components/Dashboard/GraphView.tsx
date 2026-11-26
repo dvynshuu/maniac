@@ -266,7 +266,7 @@ export default function GraphView({ pages }: GraphViewProps) {
   // Reset initial zoom flag on significant filter or data changes
   useEffect(() => {
     hasInitialZoomedRef.current = false;
-  }, [pages.length, linkFilter, colorMode]);
+  }, [pages.length, linkFilter, colorMode, isFullscreen]);
 
   // Offload Louvain Community Detection & 2D Force Layout to Web Worker
   const [workerCommunityMap, setWorkerCommunityMap] = useState<Record<string, string>>({});

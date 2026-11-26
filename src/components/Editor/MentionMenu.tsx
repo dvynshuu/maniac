@@ -39,7 +39,7 @@ export default function MentionMenu({ editor, query, onSelect, onClose }) {
     } catch (e) {
       console.warn('[MentionMenu] Positioning failed:', e);
     }
-  }, [editor]);
+  }, [editor, query]);
 
   const items = useMemo(() => {
     const lowerQuery = query.toLowerCase();
@@ -54,6 +54,10 @@ export default function MentionMenu({ editor, query, onSelect, onClose }) {
 
   useEffect(() => {
     const handleGlobalKeyDown = (e) => {
+      if (items.length === 0) {
+        if (e.key === 'Escape') onClose();
+        return;
+      }
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         setSelectedIndex((prev) => (prev + 1) % items.length);
@@ -62,7 +66,7 @@ export default function MentionMenu({ editor, query, onSelect, onClose }) {
         setSelectedIndex((prev) => (prev - 1 + items.length) % items.length);
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        if (items.length > 0) {
+        if (items[selectedIndex]) {
           onSelect(items[selectedIndex]);
         }
       } else if (e.key === 'Escape') {
@@ -76,7 +80,8 @@ export default function MentionMenu({ editor, query, onSelect, onClose }) {
 
   useEffect(() => {
     if (menuRef.current) {
-      const selectedEl = menuRef.current.children[selectedIndex];
+      const itemEls = menuRef.current.querySelectorAll('.slash-menu-item');
+      const selectedEl = itemEls[selectedIndex];
       if (selectedEl) {
         selectedEl.scrollIntoView({ block: 'nearest' });
       }

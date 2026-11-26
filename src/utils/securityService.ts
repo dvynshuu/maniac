@@ -207,8 +207,8 @@ export class SecurityService {
 
   // ─── Blind Indexing ────────────────────────────────────────
 
-  static async hmacWord(word: string, hmacKey: CryptoKey): Promise<string> {
-    if (!word || !hmacKey) return word;
+  static async hmacWord(word: string, hmacKey: CryptoKey | null | undefined): Promise<string> {
+    if (!word || !hmacKey) return '';
     const encoder = new TextEncoder();
     const data = encoder.encode(word);
     const signature = await crypto.subtle.sign('HMAC', hmacKey, data);

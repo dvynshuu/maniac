@@ -285,13 +285,13 @@ function WorkspaceTab({ pages, navigate }: WorkspaceTabProps) {
 
     const fetchWorkspaceData = async () => {
       try {
-        const activePages = await db.pages.filter(p => !p.isArchived).toArray();
+        const activePages = await db.pages.filter(p => !p.isArchived && !p.isDatabaseRow).toArray();
 
         // Determine Pinned: Explicit Favorites first, or top root active pages
-        const favorites = activePages.filter(p => p.isFavorite && !p.isDatabaseRow);
+        const favorites = activePages.filter(p => p.isFavorite);
         const pinnedList = favorites.length > 0 
           ? favorites.slice(0, 5) 
-          : activePages.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 4);
+          : [...activePages].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 4);
 
         // Recent: ordered by updatedAt descending
         const recent = await db.pages
@@ -359,7 +359,7 @@ function WorkspaceTab({ pages, navigate }: WorkspaceTabProps) {
     return () => {
       isCancelled = true;
     };
-  }, [key, pages.length]);
+  }, [key, pages]);
 
   // Compute metrics
   const totalActiveNodes = useMemo(() => pages.filter(p => !p.isArchived).length, [pages]);

@@ -8,6 +8,8 @@
 import { create } from 'zustand';
 import { db } from '../db/database';
 import { scheduleIdle, CancelFn } from '../utils/idleScheduler';
+import { SecurityService } from '../utils/securityService';
+import { useSecurityStore } from './securityStore';
 
 // Pending idle backlink indexing jobs: blockId -> CancelFn
 const _pendingBacklinkIndexers = new Map<string, CancelFn>();
@@ -72,13 +74,14 @@ export const useBacklinkStore = create<BacklinkStore>((set, get) => ({
    * Extracts pageId references from data-page-id attributes using an inverted map.
    */
   indexBlock: (blockId: string, sourcePageId: string, content?: string | null) => {
-    if (!content || !sourcePageId) return;
+    if (!blockId || !sourcePageId) return;
+    const htmlContent = typeof content === 'string' ? content : '';
 
     // Parse out mention and backlink references from HTML
     const mentionRegex = /data-page-id="([^"]+)"/g;
     const newTargets = new Set<string>();
     let match;
-    while ((match = mentionRegex.exec(content)) !== null) {
+    while ((match = mentionRegex.exec(htmlContent)) !== null) {
       if (match[1] && match[1] !== sourcePageId) {
         newTargets.add(match[1]);
       }
@@ -124,7 +127,7 @@ export const useBacklinkStore = create<BacklinkStore>((set, get) => ({
 
     // 2. Add or update new targets (O(k))
     if (newTargets.size > 0) {
-      const snippet = content
+      const snippet = htmlContent
         .replace(/<[^>]*>/g, '')
         .substring(0, 100)
         .trim();
@@ -183,21 +186,48 @@ export const useBacklinkStore = create<BacklinkStore>((set, get) => ({
     const prevTargets = _blockTargets.get(blockId);
     if (!prevTargets || prevTargets.size === 0) return;
 
-    const { backlinkDetails } = get();
+    const { forwardLinks, backwardLinks, backlinkDetails } = get();
+    const newForward = { ...forwardLinks };
+    const newBackward = { ...backwardLinks };
     const newDetails = { ...backlinkDetails };
-    let changed = false;
+    let forwardChanged = false;
+    let backwardChanged = false;
+    let detailsChanged = false;
 
     for (const targetId of prevTargets) {
-      if (newDetails[targetId]) {
-        newDetails[targetId] = newDetails[targetId].filter(d => d.blockId !== blockId);
-        if (newDetails[targetId].length === 0) delete newDetails[targetId];
-        changed = true;
+      const existingDetails = newDetails[targetId];
+      if (existingDetails) {
+        const removedSourcePages = new Set(
+          existingDetails.filter(d => d.blockId === blockId).map(d => d.sourcePageId)
+        );
+        const remaining = existingDetails.filter(d => d.blockId !== blockId);
+        if (remaining.length === 0) delete newDetails[targetId];
+        else newDetails[targetId] = remaining;
+        detailsChanged = true;
+
+        for (const sourcePageId of removedSourcePages) {
+          const stillLinked = remaining.some(d => d.sourcePageId === sourcePageId);
+          if (!stillLinked) {
+            if (newForward[sourcePageId]) {
+              newForward[sourcePageId] = newForward[sourcePageId].filter(id => id !== targetId);
+              forwardChanged = true;
+            }
+            if (newBackward[targetId]) {
+              newBackward[targetId] = newBackward[targetId].filter(id => id !== sourcePageId);
+              backwardChanged = true;
+            }
+          }
+        }
       }
     }
 
     _blockTargets.delete(blockId);
-    if (changed) {
-      set({ backlinkDetails: newDetails });
+    if (forwardChanged || backwardChanged || detailsChanged) {
+      set({
+        forwardLinks: forwardChanged ? newForward : forwardLinks,
+        backwardLinks: backwardChanged ? newBackward : backwardLinks,
+        backlinkDetails: detailsChanged ? newDetails : backlinkDetails,
+      });
     }
   },
 
@@ -232,6 +262,7 @@ export const useBacklinkStore = create<BacklinkStore>((set, get) => ({
   rebuildIndex: async () => {
     _blockTargets.clear();
     const blocks = await db.blocks.toArray();
+    const key = useSecurityStore.getState().derivedKey;
 
     const forwardLinks: Record<string, string[]> = {};
     const backwardLinks: Record<string, string[]> = {};
@@ -239,10 +270,19 @@ export const useBacklinkStore = create<BacklinkStore>((set, get) => ({
     const mentionRegex = /data-page-id="([^"]+)"/g;
 
     for (const block of blocks) {
-      const content = block.content;
+      let content = block.content;
       const sourcePageId = block.pageId;
       if (!content || !sourcePageId || typeof content !== 'string') continue;
-      if (content.startsWith('menc:')) continue;
+      if (SecurityService.isEncrypted(content)) {
+        if (!key) continue;
+        try {
+          const dec = await SecurityService.decrypt(content, key);
+          if (!dec) continue;
+          content = dec;
+        } catch {
+          continue;
+        }
+      }
 
       const newTargets = new Set<string>();
       let match;

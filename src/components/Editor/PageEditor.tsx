@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import { usePageStore } from '../../stores/pageStore';
 import { useBlockStore } from '../../stores/blockStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -15,6 +15,7 @@ import EmojiIcon from '../Common/EmojiIcon';
 import CoverPickerModal from './CoverPickerModal';
 import PageOptionsMenu from './PageOptionsMenu';
 import { debounce } from '../../utils/helpers';
+import { sanitizeUrl } from '../../utils/sanitizer';
 import { 
   ImageIcon, 
   X, 
@@ -70,7 +71,8 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
   const moreBtnRef = useRef(null);
   const [scrollElement, setScrollElement] = useState(null);
 
-  const engine = useEditorEngine();
+  const navigate = useNavigate();
+  const engine = useEditorEngine(pageId);
 
   // Typewriter Mode: smoothly center the active block in viewport
   const activeBlockId = useUIStore(s => s.activeEditorBlockId);
@@ -84,15 +86,19 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
 
   // Block virtualization — virtualizes visible DFS blocks (both root blocks and nested children inside open toggles)
   const visibleDFSBlockIds = useBlockStore(selectVisibleDFSBlockIds);
-  const virtualizer = useBlockVirtualizer(scrollElement, visibleDFSBlockIds, pageId);
+  const virtualizer = useBlockVirtualizer(scrollElement, visibleDFSBlockIds, pageId ?? null);
 
   // dnd-kit sensors
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
   );
 
-  const dragPositionRef = useRef(null);
-  const [dragState, setDragState] = useState({
+  const dragPositionRef = useRef<'top' | 'bottom' | null>(null);
+  const [dragState, setDragState] = useState<{
+    activeId: string | null;
+    overId: string | null;
+    dropPosition: 'top' | 'bottom' | null;
+  }>({
     activeId: null,
     overId: null,
     dropPosition: null,
@@ -110,16 +116,17 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
   const handleDragMove = useCallback((event) => {
     const { active, over } = event;
     if (!active || !over) {
-      setDragState((prev) => ({
-        ...prev,
-        overId: null,
-        dropPosition: null,
-      }));
-      dragPositionRef.current = null;
+      if (dragPositionRef.current !== null) {
+        dragPositionRef.current = null;
+      }
+      setDragState((prev) => {
+        if (prev.overId === null && prev.dropPosition === null) return prev;
+        return { ...prev, overId: null, dropPosition: null };
+      });
       return;
     }
 
-    let pos = 'bottom';
+    let pos: 'top' | 'bottom' = 'bottom';
     if (active.rect.current.translated && over.rect) {
       const activeCenterY = active.rect.current.translated.top + active.rect.current.translated.height / 2;
       const overCenterY = over.rect.top + over.rect.height / 2;
@@ -127,10 +134,11 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
     }
 
     dragPositionRef.current = pos;
-    setDragState({
-      activeId: active.id,
-      overId: over.id,
-      dropPosition: pos,
+    setDragState((prev) => {
+      if (prev.activeId === active.id && prev.overId === over.id && prev.dropPosition === pos) {
+        return prev;
+      }
+      return { activeId: active.id, overId: over.id, dropPosition: pos };
     });
   }, []);
 
@@ -164,8 +172,8 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
     const overBlock = blockMap[over.id];
     if (!activeBlock || !overBlock) return;
 
-    let targetParentId = null;
-    let targetAfterBlockId = null;
+    let targetParentId: string | null = null;
+    let targetAfterBlockId: string | null = null;
 
     if (overBlock.type === 'column') {
       // Dragging directly onto a column container (e.g. empty column or header)
@@ -203,6 +211,12 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
   ).current;
 
   useEffect(() => {
+    return () => {
+      debouncedUpdatePage.cancel();
+    };
+  }, [debouncedUpdatePage]);
+
+  useEffect(() => {
     if (pageId) {
       loadBlocks(pageId).then(() => {
         try {
@@ -224,6 +238,7 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
         const targetPageId = transclusion.getAttribute('data-page-id');
         if (targetPageId && targetPageId !== pageId) {
           usePageStore.getState().setCurrentPage(targetPageId);
+          navigate(`/app/page/${targetPageId}`);
         } else if (targetBlockId) {
           const targetEl = document.querySelector<HTMLElement>(`[data-block-id="${targetBlockId}"]`);
           if (targetEl) {
@@ -239,25 +254,36 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
         e.preventDefault();
         const href = link.getAttribute('href');
         if (href) {
-          window.open(href, '_blank', 'noopener,noreferrer');
+          const safeHref = sanitizeUrl(href);
+          if (safeHref !== '#') {
+            window.open(safeHref, '_blank', 'noopener,noreferrer');
+          }
         }
       }
     };
     document.addEventListener('click', handleGlobalClick, true);
     return () => document.removeEventListener('click', handleGlobalClick, true);
-  }, [pageId]);
+  }, [pageId, navigate]);
 
+  const lastSyncedPageIdRef = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (page) {
+    if (!page) return;
+    const isNewPage = lastSyncedPageIdRef.current !== page.id;
+    lastSyncedPageIdRef.current = page.id;
+    if (isNewPage || document.activeElement !== titleInputRef.current) {
       setTitle(page.title || '');
-      setDescription(page.description || '');
-      setShowDescriptionInput(!!page.description);
-      if (titleInputRef.current) {
-        titleInputRef.current.style.height = 'auto';
-        titleInputRef.current.style.height = titleInputRef.current.scrollHeight + 'px';
-      }
     }
-  }, [page]);
+    if (isNewPage || document.activeElement !== descInputRef.current) {
+      setDescription(page.description || '');
+    }
+    if (isNewPage || page.description) {
+      setShowDescriptionInput(!!page.description);
+    }
+    if (titleInputRef.current) {
+      titleInputRef.current.style.height = 'auto';
+      titleInputRef.current.style.height = titleInputRef.current.scrollHeight + 'px';
+    }
+  }, [page?.id, page?.title, page?.description]);
 
   useEffect(() => {
     let cancelled = false;
@@ -275,6 +301,21 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
     }
     return () => { cancelled = true; };
   }, [page?.coverImage]);
+
+  useEffect(() => {
+    const handleShortcuts = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setIsFocusMode((prev) => !prev);
+      }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        setIsTypewriterMode((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleShortcuts);
+    return () => window.removeEventListener('keydown', handleShortcuts);
+  }, []);
 
   if (!page) {
     return <div className="editor-container">Page not found.</div>;
@@ -344,21 +385,6 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
     }
     setShowPageOptions(true);
   };
-
-  useEffect(() => {
-    const handleShortcuts = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        setIsFocusMode((prev) => !prev);
-      }
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 't') {
-        e.preventDefault();
-        setIsTypewriterMode((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleShortcuts);
-    return () => window.removeEventListener('keydown', handleShortcuts);
-  }, []);
 
   const isModal = !!pageIdProp;
   const isLocked = !!page?.isLocked;

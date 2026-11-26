@@ -3,7 +3,7 @@ import { IntelligenceService } from '../utils/intelligenceService';
 import { useSecurityStore } from './securityStore';
 import { useSettingsStore } from './settingsStore';
 import { useBlockStore } from './blockStore';
-import { db } from '../db/database';
+import { dispatch } from '../core/commandBus';
 import { 
   ParsedBlockFlashcard, 
   extractFlashcardsFromBlock 
@@ -171,7 +171,7 @@ export const useIntelligenceStore = create<IntelligenceStore>((set, get) => ({
       settings.setSetting('srsLastReviewDate', todayStr);
     }
 
-    // If linked to a block, also update block.properties in blockStore & Dexie
+    // If linked to a block, also update block.properties via CommandBus (handles encryption & cross-tab sync)
     if (card.blockId) {
       const block = useBlockStore.getState().blockMap[card.blockId];
       if (block) {
@@ -183,16 +183,10 @@ export const useIntelligenceStore = create<IntelligenceStore>((set, get) => ({
           nextReview,
           lastGrade: grade
         };
-        useBlockStore.setState({
-          blockMap: {
-            ...useBlockStore.getState().blockMap,
-            [card.blockId]: {
-              ...block,
-              properties: nextProps
-            }
-          }
-        });
-        db.blocks.update(card.blockId, { properties: nextProps, updatedAt: Date.now() }).catch(() => {});
+        await dispatch({
+          type: 'block/update',
+          payload: { blockId: card.blockId, updates: { properties: nextProps } }
+        }).catch(() => {});
       }
     }
   },

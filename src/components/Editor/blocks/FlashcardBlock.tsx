@@ -1,7 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Brain, Flame, Check, RotateCw, Eye, Edit3, Sparkles } from 'lucide-react';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
 import { useIntelligenceStore } from '../../../stores/intelligenceStore';
+import { useBlockStore } from '../../../stores/blockStore';
 import { extractClozesFromText } from '../../../utils/activeRecallParser';
 
 interface FlashcardBlockProps {
@@ -23,6 +24,14 @@ export default function FlashcardBlock({ block }: FlashcardBlockProps) {
   const [editQuestion, setEditQuestion] = useState(question);
   const [editAnswer, setEditAnswer] = useState(answer);
   const [editClozeText, setEditClozeText] = useState(clozeText);
+
+  useEffect(() => {
+    if (!isEditing) {
+      setEditQuestion(question);
+      setEditAnswer(answer);
+      setEditClozeText(clozeText);
+    }
+  }, [question, answer, clozeText, isEditing]);
 
   const streak = props.streak || 0;
   const interval = props.interval || 1;
@@ -60,6 +69,13 @@ export default function FlashcardBlock({ block }: FlashcardBlockProps) {
 
   const handleGrade = async (grade: 1 | 2 | 3 | 4) => {
     const cardId = `card_block_${block.id}`;
+    const intelState = useIntelligenceStore.getState();
+    if (!intelState.flashcards.some(c => c.id === cardId)) {
+      const pageBlocks = Object.values(useBlockStore.getState().blockMap).filter(
+        b => b && b.pageId === block.pageId
+      );
+      intelState.syncBlockFlashcards(block.pageId, pageBlocks);
+    }
     await gradeFlashcard(cardId, grade);
     setIsFlipped(false);
   };
@@ -194,7 +210,12 @@ export default function FlashcardBlock({ block }: FlashcardBlockProps) {
             )}
             <div className="flex justify-end gap-2 pt-2">
               <button
-                onClick={() => setIsEditing(false)}
+                onClick={() => {
+                  setEditQuestion(question);
+                  setEditAnswer(answer);
+                  setEditClozeText(clozeText);
+                  setIsEditing(false);
+                }}
                 className="px-3 py-1 text-xs text-[var(--color-fg-secondary)] hover:text-[var(--color-fg)]"
               >
                 Cancel

@@ -1,12 +1,20 @@
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.resolve(ROOT_DIR, 'dist');
-const PUBLIC_DIR = path.resolve(ROOT_DIR, 'public');
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 // Import templates
 let TEMPLATES = [];
@@ -15,8 +23,11 @@ try {
   if (fs.existsSync(assetsDir)) {
     const chunkFile = fs.readdirSync(assetsDir).find(f => f.startsWith('templatesData-') && f.endsWith('.js'));
     if (chunkFile) {
-      const imported = await import(`file://${path.resolve(assetsDir, chunkFile)}`);
-      TEMPLATES = imported.TEMPLATES || [];
+      const chunkUrl = pathToFileURL(path.resolve(assetsDir, chunkFile)).href;
+      const imported = await import(chunkUrl);
+      TEMPLATES = imported.TEMPLATES || Object.values(imported).find(
+        v => Array.isArray(v) && v.some(item => item && typeof item.id === 'string' && Array.isArray(item.blocks))
+      ) || [];
     }
   }
 } catch (e) {
@@ -583,10 +594,10 @@ const routes = [
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px;">
           ${TEMPLATES.map(t => `
             <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 20px;">
-              <div style="font-size: 24px; margin-bottom: 8px;">${t.icon}</div>
-              <h2 style="font-size: 18px; font-weight: 700; margin-bottom: 6px;"><a href="/templates/${t.id}" style="color: #fff; text-decoration: none;">${t.title}</a></h2>
-              <p style="font-size: 13px; color: #94a3b8; margin-bottom: 14px;">${t.summary}</p>
-              <a href="/templates/${t.id}" style="color: #ffffff; font-size: 13px; font-weight: 600; text-decoration: none;">View Template Guide &amp; Preview &rarr;</a>
+              <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8; margin-bottom: 8px;">${escapeHtml(t.category || 'Template')}</div>
+              <h2 style="font-size: 18px; font-weight: 700; margin-bottom: 6px;"><a href="/templates/${escapeHtml(t.id)}" style="color: #fff; text-decoration: none;">${escapeHtml(t.title)}</a></h2>
+              <p style="font-size: 13px; color: #94a3b8; margin-bottom: 14px;">${escapeHtml(t.summary)}</p>
+              <a href="/templates/${escapeHtml(t.id)}" style="color: #ffffff; font-size: 13px; font-weight: 600; text-decoration: none;">View Template Guide &amp; Preview &rarr;</a>
             </div>
           `).join('')}
         </div>
@@ -663,12 +674,12 @@ TEMPLATES.forEach(tpl => {
       <nav style="display: flex; gap: 8px; font-size: 13px; color: #94a3b8; margin-bottom: 24px;">
         <a href="/" style="color: #94a3b8; text-decoration: none;">Home</a> <span>/</span>
         <a href="/templates" style="color: #94a3b8; text-decoration: none;">Templates</a> <span>/</span>
-        <span>${tpl.title}</span>
+        <span>${escapeHtml(tpl.title)}</span>
       </nav>
       <main>
-        <div style="font-size: 40px; margin-bottom: 12px;">${tpl.icon}</div>
-        <h1 style="font-size: 34px; font-weight: 900; line-height: 1.2; margin-bottom: 12px;">${tpl.title}</h1>
-        <p style="font-size: 17px; line-height: 1.6; color: #94a3b8; margin-bottom: 24px;">${tpl.summary}</p>
+        <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8; margin-bottom: 10px;">${escapeHtml(tpl.category || 'Workspace Template')}</div>
+        <h1 style="font-size: 34px; font-weight: 900; line-height: 1.2; margin-bottom: 12px;">${escapeHtml(tpl.title)}</h1>
+        <p style="font-size: 17px; line-height: 1.6; color: #94a3b8; margin-bottom: 24px;">${escapeHtml(tpl.summary)}</p>
         <div style="display: flex; gap: 16px; margin-bottom: 40px; flex-wrap: wrap;">
           <a href="/app" style="background: #ffffff; color: #000000; border: 1px solid #ffffff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600;">Use Template in MANIAC</a>
           <a href="/templates" style="background: rgba(255,255,255,0.06); color: #fff; padding: 12px 20px; border-radius: 6px; text-decoration: none; border: 1px solid rgba(255,255,255,0.1);">Back to Templates</a>
@@ -718,12 +729,14 @@ TEMPLATES.forEach(tpl => {
 // Helper to replace or inject tags in HTML
 function renderHtmlForRoute(baseHtml, route) {
   let html = baseHtml;
+  const safeTitle = escapeHtml(route.title);
+  const safeDesc = escapeHtml(route.description);
 
   // 1. Replace Title
-  html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${route.title}</title>`);
+  html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
 
   // 2. Replace Meta Description
-  html = html.replace(/<meta\s+name="description"\s+content="[\s\S]*?"\s*\/?>/i, `<meta name="description" content="${route.description}" />`);
+  html = html.replace(/<meta\s+name="description"\s+content="[\s\S]*?"\s*\/?>/i, `<meta name="description" content="${safeDesc}" />`);
 
   // 3. Ensure Robots Meta has rich preview parameters
   html = html.replace(/<meta\s+name="robots"\s+content="[\s\S]*?"\s*\/?>/i, `<meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />`);
@@ -733,13 +746,13 @@ function renderHtmlForRoute(baseHtml, route) {
   html = html.replace(/<link\s+rel="canonical"\s+href="[\s\S]*?"\s*\/?>/i, `<link rel="canonical" href="${canonicalUrl}" />`);
 
   // 5. Replace Open Graph
-  html = html.replace(/<meta\s+property="og:title"\s+content="[\s\S]*?"\s*\/?>/i, `<meta property="og:title" content="${route.title}" />`);
-  html = html.replace(/<meta\s+property="og:description"\s+content="[\s\S]*?"\s*\/?>/i, `<meta property="og:description" content="${route.description}" />`);
+  html = html.replace(/<meta\s+property="og:title"\s+content="[\s\S]*?"\s*\/?>/i, `<meta property="og:title" content="${safeTitle}" />`);
+  html = html.replace(/<meta\s+property="og:description"\s+content="[\s\S]*?"\s*\/?>/i, `<meta property="og:description" content="${safeDesc}" />`);
   html = html.replace(/<meta\s+property="og:url"\s+content="[\s\S]*?"\s*\/?>/i, `<meta property="og:url" content="${canonicalUrl}" />`);
 
   // 6. Replace Twitter
-  html = html.replace(/<meta\s+name="twitter:title"\s+content="[\s\S]*?"\s*\/?>/i, `<meta name="twitter:title" content="${route.title}" />`);
-  html = html.replace(/<meta\s+name="twitter:description"\s+content="[\s\S]*?"\s*\/?>/i, `<meta name="twitter:description" content="${route.description}" />`);
+  html = html.replace(/<meta\s+name="twitter:title"\s+content="[\s\S]*?"\s*\/?>/i, `<meta name="twitter:title" content="${safeTitle}" />`);
+  html = html.replace(/<meta\s+name="twitter:description"\s+content="[\s\S]*?"\s*\/?>/i, `<meta name="twitter:description" content="${safeDesc}" />`);
 
   // Ensure twitter:site and creator
   if (!html.includes('twitter:site')) {
@@ -802,8 +815,12 @@ for (const route of routes) {
 // Generate static 404.html to eliminate Soft 404s
 const html404 = baseIndexHtml
   .replace(/<title>[\s\S]*?<\/title>/i, `<title>404 — Page Not Found | MANIAC</title>`)
+  .replace(/<meta\s+name="description"\s+content="[\s\S]*?"\s*\/?>/i, `<meta name="description" content="The requested page could not be found in this MANIAC workspace." />`)
   .replace(/<meta\s+name="robots"\s+content="[\s\S]*?"\s*\/?>/i, `<meta name="robots" content="noindex, nofollow" />`)
   .replace(/<link\s+rel="canonical"\s+href="[\s\S]*?"\s*\/?>/i, '')
+  .replace(/<meta\s+property="og:[^"]*"\s+content="[\s\S]*?"\s*\/?>\s*/gi, '')
+  .replace(/<meta\s+name="twitter:[^"]*"\s+content="[\s\S]*?"\s*\/?>\s*/gi, '')
+  .replace(/<script\s+type="application\/ld\+json"\s+id="maniac-json-ld">[\s\S]*?<\/script>\s*/i, '')
   .replace(
     /<div id="root">[\s\S]*?<\/div>\s*<noscript>/i,
     `<div id="root">
@@ -820,7 +837,6 @@ const html404 = baseIndexHtml
   );
 
 fs.writeFileSync(path.join(DIST_DIR, '404.html'), html404, 'utf8');
-fs.writeFileSync(path.join(PUBLIC_DIR, '404.html'), html404, 'utf8');
 console.log('  ✓ Generated static 404.html');
 
 // Generate Dynamic Sitemap.xml
@@ -839,7 +855,6 @@ ${routes.map(r => `  <url>
 `;
 
 fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapXml, 'utf8');
-fs.writeFileSync(path.join(PUBLIC_DIR, 'sitemap.xml'), sitemapXml, 'utf8');
 console.log(`  ✓ Generated sitemap.xml with ${routes.length} URLs`);
 
 // Generate Hardened Robots.txt
@@ -874,7 +889,6 @@ Sitemap: ${SITE_URL}/sitemap.xml
 `;
 
 fs.writeFileSync(path.join(DIST_DIR, 'robots.txt'), robotsTxt, 'utf8');
-fs.writeFileSync(path.join(PUBLIC_DIR, 'robots.txt'), robotsTxt, 'utf8');
 console.log(`  ✓ Generated hardened robots.txt`);
 
 // Generate llms.txt and llms-full.txt for Generative Engine Optimization (GEO)
@@ -913,7 +927,6 @@ MANIAC (https://maniacc.vercel.app/) is a high-performance local-first personal 
 `;
 
 fs.writeFileSync(path.join(DIST_DIR, 'llms.txt'), llmsTxt, 'utf8');
-fs.writeFileSync(path.join(PUBLIC_DIR, 'llms.txt'), llmsTxt, 'utf8');
 
 const llmsFullTxt = `${llmsTxt}
 ## Technical Architecture
@@ -927,7 +940,6 @@ const llmsFullTxt = `${llmsTxt}
 `;
 
 fs.writeFileSync(path.join(DIST_DIR, 'llms-full.txt'), llmsFullTxt, 'utf8');
-fs.writeFileSync(path.join(PUBLIC_DIR, 'llms-full.txt'), llmsFullTxt, 'utf8');
 console.log(`  ✓ Generated llms.txt & llms-full.txt (GEO standards)`);
 
 console.log('✅ MANIAC Pre-Rendering Completed Successfully!');

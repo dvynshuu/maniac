@@ -33,6 +33,9 @@ let pendingQueue = new Map(); // table -> Map<id, { op, payload }>
 let flushTimer = null;
 const FLUSH_INTERVAL = 300; // ms
 let flushCounter = 0;
+let isFlushing = false;
+let flushPendingRerun = false;
+let activeFlushPromise = null;
 
 // Cross-tab broadcast channel
 const channel = new BroadcastChannel('maniac-sync');
@@ -41,11 +44,21 @@ self.onmessage = async (e) => {
   const { type, payload } = e.data;
 
   if (type === 'INIT_KEYS') {
-    if (derivedKey !== payload.derivedKey || hmacKey !== payload.hmacKey || !payload.derivedKey) {
+    const nextDerived = payload.derivedKey || null;
+    const nextHmac = payload.hmacKey || null;
+    // If locking (clearing derivedKey), flush any queued mutations with the current key before clearing keys
+    if (!nextDerived && derivedKey && (pendingQueue.size > 0 || isFlushing)) {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+      await flushQueue();
+    }
+    if (derivedKey !== nextDerived || hmacKey !== nextHmac || !nextDerived) {
       hmacWordCache.clear();
     }
-    derivedKey = payload.derivedKey || null;
-    hmacKey = payload.hmacKey || null;
+    derivedKey = nextDerived;
+    hmacKey = nextHmac;
     return;
   }
 
@@ -93,6 +106,10 @@ self.onmessage = async (e) => {
   }
   
   if (type === 'FORCE_FLUSH') {
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
     await flushQueue();
   }
 };
@@ -139,7 +156,21 @@ function enqueueOperation(operation) {
       if (existing.op === 'DELETE') {
         // If it was deleted, an update is ignored
       } else {
-        tableQueue.set(entityId, { op: existing.op, payload: { ...existing.payload, ...payload }, meta: { ...existing.meta, ...meta } });
+        const prevProps = existing.payload?.properties;
+        const nextProps = payload?.properties;
+        const mergedProps = (prevProps && typeof prevProps === 'object' && !Array.isArray(prevProps) &&
+          nextProps && typeof nextProps === 'object' && !Array.isArray(nextProps))
+          ? { ...prevProps, ...nextProps }
+          : (nextProps !== undefined ? nextProps : prevProps);
+        tableQueue.set(entityId, {
+          op: existing.op,
+          payload: {
+            ...existing.payload,
+            ...payload,
+            ...(mergedProps !== undefined ? { properties: mergedProps } : {})
+          },
+          meta: { ...existing.meta, ...meta }
+        });
       }
     } else {
       tableQueue.set(entityId, { op: opUpper, payload: { ...payload }, meta });
@@ -203,6 +234,27 @@ async function encryptForDB(data, isBlock) {
 }
 
 async function flushQueue() {
+  if (isFlushing) {
+    flushPendingRerun = true;
+    return activeFlushPromise;
+  }
+
+  isFlushing = true;
+  activeFlushPromise = (async () => {
+    try {
+      do {
+        flushPendingRerun = false;
+        await _doFlushQueue();
+      } while (flushPendingRerun && pendingQueue.size > 0);
+    } finally {
+      isFlushing = false;
+      activeFlushPromise = null;
+    }
+  })();
+  return activeFlushPromise;
+}
+
+async function _doFlushQueue() {
   if (pendingQueue.size === 0) return;
 
   const snapshot = pendingQueue;
@@ -231,14 +283,45 @@ async function flushQueue() {
                 await db.blocks.where('pageId').equals(id).delete();
               }
               if (meta?.source !== 'remote') {
-                broadcastOps.push({ entityType: table === 'blocks' ? 'block' : 'page', entityId: id, op: 'delete', tabId: meta?.tabId });
+                broadcastOps.push({ entityType: table === 'blocks' ? 'block' : 'page', entityId: id, op: 'DELETE', tabId: meta?.tabId });
               }
             } else if (opUpper === 'UPDATE' || opUpper === 'REORDER' || opUpper === 'CHANGE_TYPE') {
               let dbPayload = payload;
               if (table === 'blocks' || table === 'pages') {
                 const existing = await db[table].get(id);
                 if (existing) {
-                  const merged = { ...existing, ...payload };
+                  let resolvedExistingProps = existing.properties;
+                  if (
+                    isBlock &&
+                    payload?.properties &&
+                    typeof payload.properties === 'object' &&
+                    typeof existing.properties === 'string' &&
+                    SecurityService.isEncrypted(existing.properties) &&
+                    derivedKey
+                  ) {
+                    try {
+                      const decProps = await SecurityService.decrypt(existing.properties, derivedKey);
+                      resolvedExistingProps = decProps ? JSON.parse(decProps) : {};
+                    } catch {
+                      resolvedExistingProps = {};
+                    }
+                  }
+                  const mergedProps = (
+                    isBlock &&
+                    resolvedExistingProps &&
+                    typeof resolvedExistingProps === 'object' &&
+                    !Array.isArray(resolvedExistingProps) &&
+                    payload?.properties &&
+                    typeof payload.properties === 'object' &&
+                    !Array.isArray(payload.properties)
+                  )
+                    ? { ...resolvedExistingProps, ...payload.properties }
+                    : undefined;
+                  const merged = {
+                    ...existing,
+                    ...payload,
+                    ...(mergedProps !== undefined ? { properties: mergedProps } : {})
+                  };
                   dbPayload = await encryptForDB(merged, isBlock);
                   await db[table].put(dbPayload);
                 } else {
@@ -251,14 +334,14 @@ async function flushQueue() {
                 await db[table].update(id, dbPayload);
               }
               if (meta?.source !== 'remote') {
-                broadcastOps.push({ entityType: table === 'blocks' ? 'block' : 'page', entityId: id, op: 'update', payload, tabId: meta?.tabId }); 
+                broadcastOps.push({ entityType: table === 'blocks' ? 'block' : 'page', entityId: id, op: 'UPDATE', payload, tabId: meta?.tabId }); 
               }
             } else if (opUpper === 'CREATE') {
               const dbPayload = (table === 'blocks' || table === 'pages') ? await encryptForDB(payload, isBlock) : payload;
               if (dbPayload && dbPayload.id && dbPayload.id !== 'undefined') {
                 await db[table].put(dbPayload);
                 if (meta?.source !== 'remote') {
-                  broadcastOps.push({ entityType: table === 'blocks' ? 'block' : 'page', entityId: id, op: 'create', payload, tabId: meta?.tabId });
+                  broadcastOps.push({ entityType: table === 'blocks' ? 'block' : 'page', entityId: id, op: 'CREATE', payload, tabId: meta?.tabId });
                 }
               } else {
                 console.warn(`[PersistenceWorker] Skipping CREATE with missing/invalid id on table "${table}":`, dbPayload);
@@ -293,6 +376,10 @@ async function flushQueue() {
 
     // Execute in a single Dexie transaction for atomicity
     const tableNames = Array.from(snapshot.keys());
+    const hasPageDelete = snapshot.has('pages') && Array.from(snapshot.get('pages').values()).some((item: any) => String(item?.op).toUpperCase() === 'DELETE');
+    if (hasPageDelete && !tableNames.includes('blocks')) {
+      tableNames.push('blocks');
+    }
     await db.transaction('rw', tableNames.map(t => db[t]), async () => {
       for (const t of transactions) {
         await t();
@@ -338,6 +425,9 @@ async function flushQueue() {
             currentQueue.set(id, data);
           }
         }
+      }
+      if (pendingQueue.size > 0) {
+        scheduleFlush();
       }
     } else {
       console.warn('[PersistenceWorker] Dropped invalid batch due to DataError to avoid infinite retry loop');

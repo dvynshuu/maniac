@@ -8,7 +8,7 @@ import {
   TWITTER_HANDLE
 } from './constants';
 
-function setMetaTag(attributeName, attributeValue, content) {
+function setMetaTag(attributeName: string, attributeValue: string, content: string) {
   let element = document.querySelector(`meta[${attributeName}="${attributeValue}"]`);
   if (!element) {
     element = document.createElement('meta');
@@ -18,7 +18,7 @@ function setMetaTag(attributeName, attributeValue, content) {
   element.setAttribute('content', content);
 }
 
-function setCanonical(url) {
+function setCanonical(url?: string | null) {
   let link = document.querySelector('link[rel="canonical"]');
   if (!url) {
     if (link) link.remove();
@@ -48,6 +48,16 @@ function setJsonLd(data: any) {
   script.textContent = JSON.stringify(data);
 }
 
+interface SEOProps {
+  title?: string;
+  description?: string;
+  canonical?: string | null;
+  robots?: string;
+  ogImage?: string;
+  ogType?: string;
+  structuredData?: any;
+}
+
 /**
  * SEO Component for React Routes.
  * Updates DOM head elements with route-specific metadata, canonical tags, Open Graph, and Structured Data.
@@ -60,7 +70,7 @@ export default function SEO({
   ogImage = DEFAULT_OG_IMAGE,
   ogType = 'website',
   structuredData = null
-}) {
+}: SEOProps) {
   useEffect(() => {
     // 1. Document Title
     document.title = title;
@@ -72,9 +82,7 @@ export default function SEO({
     setMetaTag('name', 'robots', robots);
 
     // 4. Canonical URL
-    if (canonical) {
-      setCanonical(canonical);
-    }
+    setCanonical(canonical);
 
     // 5. Open Graph
     setMetaTag('property', 'og:type', ogType);

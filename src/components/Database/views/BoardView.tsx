@@ -25,6 +25,9 @@ import {
 } from 'lucide-react';
 import { PROPERTY_TYPES } from '../../../utils/constants';
 import { useDatabaseStore } from '../../../stores/databaseStore';
+import { DEFAULT_STATUS_OPTIONS } from '../StatusDropdown';
+import { sanitizeUrl } from '../../../utils/sanitizer';
+import { resolvePropertyValue } from '../../../core/queryEngine';
 
 // Inline Editable Card Title Component
 function EditableCardTitle({ value, onSave }) {
@@ -307,6 +310,17 @@ export default function BoardView({
     schema[0]?.id
   );
 
+  React.useEffect(() => {
+    if (!schema.some(p => p.id === selectedGroupPropId)) {
+      setSelectedGroupPropId(
+        propGroupPropertyId ||
+        schema.find(p => p.type === PROPERTY_TYPES.SELECT || p.type === 'status')?.id ||
+        groupableProperties[0]?.id ||
+        schema[0]?.id
+      );
+    }
+  }, [schema, selectedGroupPropId, propGroupPropertyId, groupableProperties]);
+
   const groupProperty = useMemo(() => {
     return schema.find(p => p.id === selectedGroupPropId) || schema[0];
   }, [schema, selectedGroupPropId]);
@@ -318,6 +332,8 @@ export default function BoardView({
   const [statsCoverModal, setStatsCoverModal] = useState(false);
   const [statsCoverImage, setStatsCoverImage] = useState('https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=600&q=80');
   const [resetToast, setResetToast] = useState(false);
+  const resetToastTimerRef = useRef<any>(null);
+  React.useEffect(() => () => clearTimeout(resetToastTimerRef.current), []);
   const [addingTaskCardId, setAddingTaskCardId] = useState(null);
   const [cardTaskInput, setCardTaskInput] = useState('');
 
@@ -375,13 +391,17 @@ export default function BoardView({
 
     const cols = [];
     const isSelect = groupProperty.type === PROPERTY_TYPES.SELECT || groupProperty.type === 'status';
+    const isMultiSelect = groupProperty.type === PROPERTY_TYPES.MULTI_SELECT;
     const isCheckbox = groupProperty.type === PROPERTY_TYPES.CHECKBOX;
+    const configuredOptions = (groupProperty.config?.options && groupProperty.config.options.length > 0)
+      ? groupProperty.config.options
+      : (groupProperty.type === 'status' ? DEFAULT_STATUS_OPTIONS : []);
 
-    if (isSelect && groupProperty.config?.options && groupProperty.config.options.length > 0) {
+    if ((isSelect || isMultiSelect) && configuredOptions.length > 0) {
       // Configured options
-      groupProperty.config.options.forEach(opt => {
-        const key = typeof opt === 'string' ? opt : opt.value || opt.name;
-        const label = typeof opt === 'string' ? opt : opt.name || opt.value;
+      configuredOptions.forEach(opt => {
+        const key = typeof opt === 'string' ? opt : (opt.id || opt.value || opt.name);
+        const label = typeof opt === 'string' ? opt : (opt.label || opt.name || opt.value || opt.id);
         const color = opt.color || 'var(--color-fg)';
         const bg = opt.bg || 'var(--color-surface-2)';
         cols.push({
@@ -389,7 +409,13 @@ export default function BoardView({
           label,
           color,
           bg,
-          rows: rows.filter(r => String(r.values[groupProperty.id] || '') === String(key))
+          rows: rows.filter(r => {
+            const val = r.values[groupProperty.id];
+            if (isMultiSelect) {
+              return Array.isArray(val) && val.some(v => String(v) === String(key) || (opt.value && String(v) === String(opt.value)));
+            }
+            return String(val || '') === String(key) || (opt.value && String(val || '') === String(opt.value));
+          })
         });
       });
       // "No Option" column for unassigned
@@ -398,7 +424,10 @@ export default function BoardView({
         label: 'No ' + (groupProperty.name || 'Status'),
         color: 'var(--text-tertiary)',
         bg: 'var(--color-surface-2)',
-        rows: rows.filter(r => !r.values[groupProperty.id] || r.values[groupProperty.id] === '')
+        rows: rows.filter(r => {
+          const val = r.values[groupProperty.id];
+          return Array.isArray(val) ? val.length === 0 : (!val || val === '');
+        })
       });
     } else if (isCheckbox) {
       cols.push({
@@ -492,9 +521,17 @@ export default function BoardView({
     setDraggedRowId(null);
     if (!rowId || !groupProperty) return;
 
-    let targetValue = targetColKey === '__empty' ? '' : targetColKey;
+    let targetValue: any = targetColKey === '__empty' ? '' : targetColKey;
     if (groupProperty.type === PROPERTY_TYPES.CHECKBOX) {
       targetValue = targetColKey === 'true';
+    } else if (groupProperty.type === PROPERTY_TYPES.MULTI_SELECT) {
+      if (targetColKey === '__empty') {
+        targetValue = [];
+      } else {
+        const row = rows.find(r => r.id === rowId);
+        const existing = Array.isArray(row?.values?.[groupProperty.id]) ? row.values[groupProperty.id] : [];
+        targetValue = existing.includes(targetColKey) ? existing : [...existing, targetColKey];
+      }
     }
 
     onUpdateCellImmediate(blockId, rowId, groupProperty.id, targetValue);
@@ -523,8 +560,9 @@ export default function BoardView({
         onUpdateCellImmediate(blockId, r.id, 'cardTasks', resetTasks);
       }
     });
+    clearTimeout(resetToastTimerRef.current);
     setResetToast(true);
-    setTimeout(() => setResetToast(false), 2500);
+    resetToastTimerRef.current = setTimeout(() => setResetToast(false), 2500);
   };
 
   // Quick Preset: Sets up 7 Days with anime covers without hardcoding any tasks
@@ -570,7 +608,9 @@ export default function BoardView({
   // Render a Single Habit Card
   const renderCard = (row) => {
     const title = row.values[titleProp.id] || 'Untitled';
-    const coverImage = row.values.coverImage || null;
+    const rawCoverImage = row.values.coverImage || null;
+    const sanitizedCover = rawCoverImage ? sanitizeUrl(String(rawCoverImage)) : '#';
+    const coverImage = sanitizedCover !== '#' ? sanitizedCover : '';
     const isDragging = draggedRowId === row.id;
 
     // Calculate completed goals for this specific card
@@ -591,7 +631,7 @@ export default function BoardView({
         <div
           className="habit-card-cover"
           style={{
-            backgroundImage: coverImage ? `url(${coverImage})` : undefined,
+            backgroundImage: coverImage ? `url("${encodeURI(coverImage).replace(/"/g, '%22')}")` : undefined,
             backgroundSize: 'cover',
             backgroundPosition: 'center',
           }}
@@ -752,12 +792,27 @@ export default function BoardView({
           {otherPreviewProps.length > 0 && (
             <div className="habit-card-extra-props">
               {otherPreviewProps.map(p => {
-                const val = row.values[p.id];
-                if (val === undefined || val === null || val === '') return null;
+                const rawVal = (p.type === PROPERTY_TYPES.FORMULA || p.type === PROPERTY_TYPES.ROLLUP)
+                  ? resolvePropertyValue(row, p, schema)
+                  : row.values[p.id];
+                if (rawVal === undefined || rawVal === null || rawVal === '' || (Array.isArray(rawVal) && rawVal.length === 0)) return null;
+                let displayVal = '';
+                if (p.type === PROPERTY_TYPES.SELECT || p.type === PROPERTY_TYPES.MULTI_SELECT || p.type === PROPERTY_TYPES.STATUS) {
+                  const opts = p.config?.options?.length > 0 ? p.config.options : (p.type === 'status' ? DEFAULT_STATUS_OPTIONS : []);
+                  const resolveOpt = (v: any) => {
+                    const m = opts.find((o: any) => String(o.id) === String(v) || String(o.value) === String(v) || String(o.name) === String(v));
+                    return m ? (m.label || m.name || m.value || m.id) : String(v);
+                  };
+                  displayVal = Array.isArray(rawVal) ? rawVal.map(resolveOpt).join(', ') : resolveOpt(rawVal);
+                } else if (typeof rawVal === 'object' && !Array.isArray(rawVal) && (rawVal as any).start) {
+                  displayVal = (rawVal as any).end ? `${(rawVal as any).start} -> ${(rawVal as any).end}` : (rawVal as any).start;
+                } else {
+                  displayVal = String(rawVal);
+                }
                 return (
                   <div key={p.id} className="habit-prop-chip">
                     <span className="habit-prop-chip-name">{p.name}:</span>
-                    <span>{String(val)}</span>
+                    <span>{displayVal}</span>
                   </div>
                 );
               })}
@@ -765,7 +820,7 @@ export default function BoardView({
           )}
 
           {/* Progress Counter Footer */}
-          {checkboxProperties.length > 0 && (
+          {(checkboxProperties.length > 0 || cardTasks.length > 0) && (
             <div className="habit-card-progress-footer">
               <span className="habit-progress-text">
                 Done: <strong>{doneGoals}/{totalGoals}</strong> goals
@@ -928,7 +983,7 @@ export default function BoardView({
               <div 
                 className="weekly-stats-cover"
                 style={{ 
-                  backgroundImage: `url(${statsCoverImage})`,
+                  backgroundImage: sanitizeUrl(statsCoverImage) !== '#' ? `url("${encodeURI(sanitizeUrl(statsCoverImage)).replace(/"/g, '%22')}")` : undefined,
                   backgroundSize: 'cover',
                   backgroundPosition: 'center'
                 }}
@@ -990,14 +1045,16 @@ export default function BoardView({
                 {/* Daily Goal Counters & Indicator Rings */}
                 <div className="weekly-daily-rings">
                   {rows.map((r) => {
-                    const dayDone = checkboxProperties.filter(p => !!r.values[p.id]).length;
-                    const isAllDone = dayDone > 0 && dayDone === checkboxProperties.length;
+                    const cardTasks = Array.isArray(r.values?.cardTasks) ? r.values.cardTasks : [];
+                    const totalDayGoals = checkboxProperties.length + cardTasks.length;
+                    const dayDone = checkboxProperties.filter(p => !!r.values[p.id]).length + cardTasks.filter(t => !!t.checked).length;
+                    const isAllDone = dayDone > 0 && dayDone === totalDayGoals;
                     const dayTitle = r.values[titleProp.id] || 'Day';
                     return (
                       <div 
                         key={r.id} 
                         className="daily-ring-item" 
-                        title={`${dayTitle}: ${dayDone}/${checkboxProperties.length} goals`}
+                        title={`${dayTitle}: ${dayDone}/${totalDayGoals} goals`}
                       >
                         <span className="daily-ring-count">{dayDone}</span>
                         <span className={`daily-ring-dot ${isAllDone ? 'gold' : dayDone > 0 ? 'green' : 'gray'}`}>

@@ -17,6 +17,7 @@
 import { createContext, useContext, useCallback, useEffect, useRef, useSyncExternalStore, createElement, ReactNode } from 'react';
 import { useBlockStore } from '../stores/blockStore';
 import { BLOCK_TYPES } from '../utils/constants';
+import { useChildBlockIds } from './useChildBlockIds';
 
 // ─── Module-level height cache ──────────────────────────────────
 const heightCache = new Map<string, number>();
@@ -102,39 +103,44 @@ export function useBlockVirtualizer(
   useEffect(() => {
     const isDifferentPage = lastResetPageIdRef.current !== pageId;
     const prevIds = prevBlockIdsRef.current;
-    const idsChanged = !prevIds || prevIds.length !== blockIds.length || 
-      (blockIds.length > 0 && prevIds[0] !== blockIds[0]);
+    const idsChanged = !prevIds ||
+      prevIds.length !== blockIds.length ||
+      prevIds.some((id, idx) => id !== blockIds[idx]);
 
     if (isDifferentPage && idsChanged) {
       lastResetPageIdRef.current = pageId;
 
-      if (enabled) {
-        // Clear stale state from previous page
-        for (const timer of unmountTimersRef.current.values()) {
-          clearTimeout(timer);
-        }
-        unmountTimersRef.current.clear();
-        pinnedRef.current.clear();
-        elementMapRef.current.clear();
+      // Clear stale state from previous page unconditionally so switching to <20-block pages doesn't retain stale IDs
+      for (const timer of unmountTimersRef.current.values()) {
+        clearTimeout(timer);
+      }
+      unmountTimersRef.current.clear();
+      pinnedRef.current.clear();
+      elementMapRef.current.clear();
 
+      if (enabled) {
         // Pre-populate renderSet with only the initial viewport window + pinned focus target
         // from the visible DFS order to prevent mounting hundreds of editor instances synchronously.
         const initialVisibleCount = Math.min(25, blockIds.length);
         const initialBlockIds = blockIds.slice(0, initialVisibleCount);
         renderSetRef.current = new Set(initialBlockIds);
-        if (focusBlockIdRef.current) {
-          renderSetRef.current.add(focusBlockIdRef.current);
+        const currentFocusId = useBlockStore.getState().focusBlockId;
+        if (currentFocusId) {
+          renderSetRef.current.add(currentFocusId);
         }
 
         notify();
+      } else {
+        renderSetRef.current.clear();
       }
     } else if (idsChanged && enabled) {
       // Structure changed within the same page (e.g. toggle expanded or collapsed)
       // Prune collapsed offscreen blocks from renderSet
       const visibleSet = new Set(blockIds);
+      const currentFocusId = useBlockStore.getState().focusBlockId;
       let changed = false;
       for (const id of renderSetRef.current) {
-        if (!visibleSet.has(id) && id !== focusBlockIdRef.current && !pinnedRef.current.has(id)) {
+        if (!visibleSet.has(id) && id !== currentFocusId && !pinnedRef.current.has(id)) {
           renderSetRef.current.delete(id);
           changed = true;
         }
@@ -179,7 +185,7 @@ export function useBlockVirtualizer(
               if (!unmountTimersRef.current.has(blockId)) {
                 const timer = setTimeout(() => {
                   unmountTimersRef.current.delete(blockId);
-                  if (renderSet.has(blockId) && blockId !== focusBlockIdRef.current) {
+                  if (renderSet.has(blockId) && blockId !== useBlockStore.getState().focusBlockId) {
                     renderSet.delete(blockId);
                     notify();
                   }
@@ -275,12 +281,18 @@ export function useBlockVirtualizer(
 export function useBlockVisible(blockId: string): boolean {
   const virtualizer = useVirtualizerContext();
 
-  // Natively check if the block needs pinning to avoid 1-frame unmounts
+  // Natively check if the block needs pinning to avoid 1-frame unmounts or losing active widgets/visible children
   const type = useBlockStore(s => s.blockMap[blockId]?.type);
+  const childIds = useChildBlockIds(blockId);
   const needsPinning = type === BLOCK_TYPES.EMBED || 
                        type === BLOCK_TYPES.TRACKER ||
                        type === BLOCK_TYPES.COLUMN_LIST ||
-                       type === BLOCK_TYPES.COLUMN;
+                       type === BLOCK_TYPES.COLUMN ||
+                       type === BLOCK_TYPES.WIDGET ||
+                       type === BLOCK_TYPES.COUNTDOWN ||
+                       type === BLOCK_TYPES.POMODORO ||
+                       type === BLOCK_TYPES.PROGRESS_BAR ||
+                       childIds.length > 0;
 
   const subscribe = useCallback(
     (onStoreChange: () => void) => {

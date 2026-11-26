@@ -7,33 +7,44 @@ import {
   ArrowRight
 } from 'lucide-react';
 import ManiacLogo from '../components/Common/ManiacLogo';
+import EmojiIcon from '../components/Common/EmojiIcon';
 import SEO from '../seo/SEO';
 import { TEMPLATES, TEMPLATE_CATEGORIES } from '../data/templatesData';
 import { getTemplatesCollectionStructuredData } from '../seo/structuredData';
 import { cloneSnapshotToWorkspace, compressSnapshot } from '../utils/shareUtils';
+import { generateLexicalOrder } from '../utils/helpers';
 import './TemplateGallery.css';
+
+function buildTemplateBlocksSnapshot(blocks: any[]) {
+  let sortKey: string | null = null;
+  return blocks.map((b: any) => {
+    sortKey = generateLexicalOrder(sortKey, null);
+    return {
+      ...b,
+      sortOrder: sortKey,
+      orderKey: sortKey
+    };
+  });
+}
 
 export default function TemplateGallery() {
   const navigate = useNavigate();
-  const [cloningId, setCloningId] = useState(null);
-  const [copiedId, setCopiedId] = useState(null);
+  const [cloningId, setCloningId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState('All');
 
   const filteredTemplates = activeCategory === 'All' 
     ? TEMPLATES 
     : TEMPLATES.filter(t => t.category === activeCategory);
 
-  const handleClone = async (template) => {
+  const handleClone = async (template: any) => {
     setCloningId(template.id);
     try {
       const snapshot = {
         title: template.title,
         icon: template.icon,
         fullWidth: true,
-        blocks: template.blocks.map(b => ({
-          ...b,
-          sortOrder: 'm'
-        }))
+        blocks: buildTemplateBlocksSnapshot(template.blocks)
       };
       const clonedPage = await cloneSnapshotToWorkspace(snapshot);
       navigate(`/app/page/${clonedPage.id}`);
@@ -44,16 +55,13 @@ export default function TemplateGallery() {
     }
   };
 
-  const handleCopyShareLink = async (template) => {
+  const handleCopyShareLink = async (template: any) => {
     try {
       const snapshot = {
         title: template.title,
         icon: template.icon,
         fullWidth: true,
-        blocks: template.blocks.map(b => ({
-          ...b,
-          sortOrder: 'm'
-        }))
+        blocks: buildTemplateBlocksSnapshot(template.blocks)
       };
       const compressed = await compressSnapshot(snapshot);
       const shareUrl = `${window.location.origin}/share#data=${compressed}`;
@@ -158,7 +166,9 @@ export default function TemplateGallery() {
               {filteredTemplates.map(template => (
                 <div key={template.id} className="tpl-card">
                   <div className="tpl-card-top">
-                    <span className="tpl-icon" aria-hidden="true">{template.icon}</span>
+                    <span className="tpl-icon" aria-hidden="true">
+                      <EmojiIcon emoji={template.icon} size={22} />
+                    </span>
                     <span className="tpl-category-tag">{template.category}</span>
                   </div>
 

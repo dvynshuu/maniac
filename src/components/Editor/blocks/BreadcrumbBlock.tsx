@@ -18,8 +18,10 @@ export default function BreadcrumbBlock({ block }: { block: any }) {
   const trail = useMemo(() => {
     if (!targetPageId) return [];
     const path: any[] = [];
+    const visited = new Set<string>();
     let current = pages.find(p => p.id === targetPageId);
-    while (current) {
+    while (current && !visited.has(current.id)) {
+      visited.add(current.id);
       path.unshift(current);
       current = current.parentId ? pages.find(p => p.id === current.parentId) : null;
     }

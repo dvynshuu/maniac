@@ -12,7 +12,6 @@
   line-height: var(--leading-normal);
   position: relative;
   overflow-x: hidden;
-  selection-background-color: var(--selection-bg);
 }
 
 /* --------------------------------------------------------------------------
@@ -156,7 +155,7 @@
   letter-spacing: -0.04em;
   max-width: 980px;
   margin: 0 auto var(--space-5);
-  color: #f8fafc;
+  color: var(--text-primary);
 }
 
 .hero-title-accent {
@@ -192,7 +191,6 @@
   font-size: var(--text-base);
   font-weight: 700;
   text-decoration: none;
-  border: 1px solid rgba(255, 255, 255, 0.15);
   box-shadow: none;
   transition: transform var(--transition-fast), box-shadow var(--transition-fast), background var(--transition-fast);
 }

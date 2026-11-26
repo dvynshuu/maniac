@@ -4,6 +4,7 @@ import {
   Palette, ExternalLink, Heading3, Sparkles, List, Quote
 } from 'lucide-react';
 import { useUIStore } from '../../stores/uiStore';
+import { useBlockStore } from '../../stores/blockStore';
 import { useEditorEngine } from '../../hooks/useEditorEngine';
 import { sanitizeUrl } from '../../utils/sanitizer';
 
@@ -15,7 +16,8 @@ const COLORS = [
 function SelectionToolbar() {
   const activeEditor = useUIStore(s => s.activeEditor);
   const activeEditorBlockId = useUIStore(s => s.activeEditorBlockId);
-  const engine = useEditorEngine();
+  const activePageId = useBlockStore(s => (activeEditorBlockId ? s.blockMap[activeEditorBlockId]?.pageId : undefined));
+  const engine = useEditorEngine(activePageId);
 
   const [show, setShow] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0 });
@@ -58,9 +60,9 @@ function SelectionToolbar() {
         const top = Math.min(start.top, end.top);
         const left = (start.left + end.left) / 2;
 
-        // Clamp coordinates within viewport boundaries
+        // Clamp coordinates within viewport boundaries (container is position: fixed)
         const toolbarHalfWidth = 180;
-        const clampedTop = Math.max(12, top + window.scrollY - 48);
+        const clampedTop = Math.max(12, top - 48);
         const clampedLeft = Math.max(toolbarHalfWidth + 16, Math.min(left, window.innerWidth - toolbarHalfWidth - 16));
 
         setPos({
@@ -184,7 +186,7 @@ function SelectionToolbar() {
 
         <button 
           className={`st-btn ${showLinkInput ? 'active' : ''}`}
-          onClick={handleLinkClick}
+          onMouseDown={(e) => { e.preventDefault(); handleLinkClick(); }}
         >
           <LinkIcon size={16} />
         </button>
@@ -222,7 +224,7 @@ function SelectionToolbar() {
         <div style={{ position: 'relative' }}>
           <button 
             className="st-btn"
-            onClick={() => setShowColorPicker(!showColorPicker)}
+            onMouseDown={(e) => { e.preventDefault(); setShowColorPicker(!showColorPicker); }}
             title="Highlight"
           >
             <Palette size={16} />
@@ -270,7 +272,8 @@ function SelectionToolbar() {
 
         <button 
           className="st-btn"
-          onClick={() => {
+          onMouseDown={(e) => {
+            e.preventDefault();
             useUIStore.getState().addToast('AI Magic is coming soon!', 'info');
           }}
           title="AI Magic"

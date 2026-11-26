@@ -27,7 +27,7 @@ export default function MathBlock({ block }: { block: any }) {
   const previewRef = useRef<HTMLDivElement | null>(null);
   const livePreviewRef = useRef<HTMLDivElement | null>(null);
   
-  const engine = useEditorEngine();
+  const engine = useEditorEngine(block.pageId);
   const focusBlockId = useBlockStore(s => s.focusBlockId);
 
   // Sync with block content changes

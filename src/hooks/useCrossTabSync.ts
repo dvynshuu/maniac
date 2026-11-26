@@ -17,8 +17,9 @@ import { advanceVector } from '../db/actorId';
 export function useCrossTabSync() {
   useEffect(() => {
     initChannel();
+    let replayQueue: Promise<void> = Promise.resolve();
 
-    const unsub = onMessage(async (msg) => {
+    const unsub = onMessage((msg) => {
       if (msg.type === ChannelMessageType.OP_COMMITTED && msg.operation) {
         const op = msg.operation;
 
@@ -30,24 +31,32 @@ export function useCrossTabSync() {
           advanceVector(op.actorId, op.seq);
         }
 
-        // Replay into local store
-        await replayRemoteOp(op);
+        // Serialize async replay into local store
+        replayQueue = replayQueue
+          .then(() => replayRemoteOp(op))
+          .catch(err => console.error('[useCrossTabSync] Remote replay failed:', err));
       }
 
       if (msg.type === ChannelMessageType.STORE_INVALIDATE) {
         // Force reload the relevant store
         if (msg.storeName === 'blocks') {
-          const { useBlockStore } = await import('../stores/blockStore');
-          const pageId = useBlockStore.getState().blockOrder.length > 0
-            ? useBlockStore.getState().blockMap[useBlockStore.getState().blockOrder[0]]?.pageId
-            : null;
-          if (pageId) {
-            useBlockStore.getState().loadBlocks(pageId);
-          }
+          Promise.all([
+            import('../stores/blockStore'),
+            import('../stores/pageStore'),
+          ]).then(([{ useBlockStore }, { usePageStore }]) => {
+            const blockState = useBlockStore.getState();
+            const pageId = blockState.blockOrder.length > 0
+              ? blockState.blockMap[blockState.blockOrder[0]]?.pageId
+              : usePageStore.getState().currentPageId;
+            if (pageId) {
+              blockState.loadBlocks(pageId);
+            }
+          }).catch(() => {});
         }
         if (msg.storeName === 'pages') {
-          const { usePageStore } = await import('../stores/pageStore');
-          usePageStore.getState().loadPages();
+          import('../stores/pageStore').then(({ usePageStore }) => {
+            usePageStore.getState().loadPages();
+          }).catch(() => {});
         }
       }
     });

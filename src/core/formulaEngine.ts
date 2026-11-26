@@ -50,6 +50,7 @@ class Tokenizer {
       while (this.pos < this.input.length && this.input[this.pos] !== quote) {
         if (this.input[this.pos] === '\\') {
           this.pos++; // skip escape char
+          if (this.pos >= this.input.length) break;
         }
         val += this.input[this.pos++];
       }
@@ -133,7 +134,7 @@ class Parser {
         this.consume(); // '('
         const expr = this.parseExpression();
         const next = this.consume();
-        if (next.value !== ')') throw new Error("Expected ')'");
+        if (!next || next.value !== ')') throw new Error("Expected ')'");
         return expr;
       }
       if (token.value === '-' || token.value === '!') {
@@ -160,7 +161,7 @@ class Parser {
           }
         }
         const next = this.consume();
-        if (next.value !== ')') throw new Error(`Expected ')' after function ${name}`);
+        if (!next || next.value !== ')') throw new Error(`Expected ')' after function ${name}`);
         return { type: 'CALL', name, arguments: args };
       }
       return { type: 'CELL_REF', name };
@@ -353,8 +354,30 @@ function evaluateNode(node, context) {
     }
 
     case 'CALL': {
-      const args = node.arguments.map(arg => evaluateNode(arg, context));
       const fnName = node.name.toLowerCase();
+
+      // Short-circuiting conditionals & logical operators before evaluating untaken arguments
+      if (fnName === 'if') {
+        const cond = evaluateNode(node.arguments[0], context);
+        if (cond) {
+          return node.arguments[1] !== undefined ? evaluateNode(node.arguments[1], context) : '';
+        }
+        return node.arguments[2] !== undefined ? evaluateNode(node.arguments[2], context) : '';
+      }
+      if (fnName === 'and') {
+        for (const argNode of node.arguments) {
+          if (!evaluateNode(argNode, context)) return false;
+        }
+        return true;
+      }
+      if (fnName === 'or') {
+        for (const argNode of node.arguments) {
+          if (evaluateNode(argNode, context)) return true;
+        }
+        return false;
+      }
+
+      const args = node.arguments.map(arg => evaluateNode(arg, context));
 
       switch (fnName) {
         case 'prop': {
@@ -486,6 +509,9 @@ export function evaluateFormula(formulaStr, row, schema, rowValues, resolvePrope
 
     const parser = new Parser(tokens);
     const ast = parser.parseExpression();
+    if (parser.peek().type !== 'EOF') {
+      throw new Error(`Unexpected token: ${JSON.stringify(parser.peek())}`);
+    }
 
     const context = {
       row,

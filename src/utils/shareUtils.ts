@@ -1,6 +1,8 @@
 import { createId, createPage, createBlock } from './helpers';
 import { db } from '../db/database';
 import { usePageStore } from '../stores/pageStore';
+import { sanitize, sanitizeObject, sanitizeUrl } from './sanitizer';
+import { generateEvenKeys } from '../core/sortKeyCompaction';
 import type { Page } from '../types';
 
 export interface SnapshotPayload {
@@ -61,6 +63,29 @@ export async function compressSnapshot(payload: any): Promise<string> {
   }
 }
 
+function sanitizeSnapshot(raw: any): SnapshotPayload | null {
+  if (!raw || typeof raw !== 'object') return null;
+  return {
+    ...raw,
+    title: typeof raw.title === 'string' ? sanitize(raw.title) : '',
+    icon: typeof raw.icon === 'string' ? sanitize(raw.icon) : '📄',
+    coverImage: typeof raw.coverImage === 'string' && raw.coverImage.trim()
+      ? sanitizeUrl(raw.coverImage)
+      : null,
+    fullWidth: raw.fullWidth !== false,
+    blocks: Array.isArray(raw.blocks)
+      ? raw.blocks
+          .filter((b: any) => b && typeof b === 'object')
+          .map((b: any) => ({
+            ...b,
+            type: typeof b.type === 'string' ? sanitize(b.type) : 'text',
+            content: typeof b.content === 'string' ? sanitize(b.content) : '',
+            properties: b.properties && typeof b.properties === 'object' ? sanitizeObject(b.properties) : {},
+          }))
+      : [],
+  };
+}
+
 /**
  * Decompresses a URL-safe Base64 string back into the original object.
  */
@@ -84,7 +109,7 @@ export async function decompressSnapshot(encodedString: string | null | undefine
       const decompressedStream = stream.pipeThrough(new DecompressionStream('gzip'));
       const response = new Response(decompressedStream);
       const text = await response.text();
-      return JSON.parse(text);
+      return sanitizeSnapshot(JSON.parse(text));
     }
 
     if (encodedString.startsWith('raw:')) {
@@ -99,11 +124,11 @@ export async function decompressSnapshot(encodedString: string | null | undefine
         bytes[i] = binary.charCodeAt(i);
       }
       const text = new TextDecoder().decode(bytes);
-      return JSON.parse(text);
+      return sanitizeSnapshot(JSON.parse(text));
     }
 
     // Try legacy / direct JSON parse
-    return JSON.parse(decodeURIComponent(atob(encodedString)));
+    return sanitizeSnapshot(JSON.parse(decodeURIComponent(atob(encodedString))));
   } catch (err) {
     console.error('Failed to decompress snapshot:', err);
     return null;
@@ -115,18 +140,24 @@ export async function decompressSnapshot(encodedString: string | null | undefine
  * Returns the cloned page object.
  */
 export async function cloneSnapshotToWorkspace(snapshot: SnapshotPayload): Promise<Page> {
-  if (!snapshot || !snapshot.title) {
+  if (!snapshot || typeof snapshot !== 'object' || snapshot.title === undefined) {
     throw new Error('Invalid snapshot data for workspace cloning.');
   }
 
   const newPageId = createId();
   const now = Date.now();
 
+  const safeTitle = typeof snapshot.title === 'string' ? sanitize(snapshot.title) : '';
+  const safeIcon = typeof snapshot.icon === 'string' ? sanitize(snapshot.icon) : '📄';
+  const safeCover = typeof snapshot.coverImage === 'string' && snapshot.coverImage.trim()
+    ? sanitizeUrl(snapshot.coverImage)
+    : null;
+
   const newPage = createPage({
     id: newPageId,
-    title: snapshot.title,
-    icon: snapshot.icon || '📄',
-    coverImage: snapshot.coverImage || null,
+    title: safeTitle,
+    icon: safeIcon || '📄',
+    coverImage: safeCover === '#' ? null : safeCover,
     fullWidth: snapshot.fullWidth !== false,
     createdAt: now,
     updatedAt: now,
@@ -135,18 +166,31 @@ export async function cloneSnapshotToWorkspace(snapshot: SnapshotPayload): Promi
 
   const oldToNewBlockMap: Record<string, string> = {};
   const rawBlocks = Array.isArray(snapshot.blocks) ? snapshot.blocks : [];
+  const evenKeys = generateEvenKeys(rawBlocks.length);
 
-  const newBlocks = rawBlocks.map((b, idx) => {
+  // Pass 1: allocate fresh IDs so forward parentId references resolve
+  const blockIds = rawBlocks.map((b) => {
     const newId = createId();
-    oldToNewBlockMap[b.id] = newId;
+    if (b && b.id) {
+      oldToNewBlockMap[b.id] = newId;
+    }
+    return newId;
+  });
 
-    const sortLetter = String.fromCharCode(97 + Math.min(idx, 25));
+  // Pass 2: construct sanitized blocks with remapped parentId and unique sortOrder
+  const newBlocks = rawBlocks.map((b, idx) => {
+    const newId = blockIds[idx];
+    const remappedParentId = b?.parentId ? (oldToNewBlockMap[b.parentId] || null) : null;
+    const safeType = typeof b?.type === 'string' ? sanitize(b.type) : 'text';
+    const safeContent = typeof b?.content === 'string' ? sanitize(b.content) : '';
+    const safeProps = b?.properties && typeof b.properties === 'object' ? sanitizeObject(b.properties) : {};
 
-    return createBlock(newPageId, b.type || 'text', {
+    return createBlock(newPageId, (safeType || 'text') as any, {
       id: newId,
-      content: b.content || '',
-      properties: b.properties || {},
-      sortOrder: b.sortOrder || sortLetter,
+      parentId: remappedParentId,
+      content: safeContent,
+      properties: safeProps,
+      sortOrder: b?.sortOrder || evenKeys[idx] || 'm',
       createdAt: now,
       updatedAt: now,
     });

@@ -8,7 +8,7 @@ import {
 import { NOTION_COLORS } from './tableConstants';
 
 interface TableRowMenuProps {
-  rowMenu: { index: number; y: number; left: number };
+  rowMenu: { index: number; y: number; left: number; isTableMenu?: boolean };
   onClose: () => void;
   hasHeader: boolean;
   setHasHeader: (val: boolean) => void;
@@ -142,14 +142,18 @@ export default function TableRowMenu({
                 setIsFitToPage(next);
                 save(cells, hasHeader, hasHeaderCol, columnWidths, rowHeights, rowColors, colColors, colTypes, colConfigs, hasSummaryRow, summaryRowConfigs, next);
               }},
-              { id: 'color', label: 'Color', icon: Palette, type: 'submenu', action: () => setColorMenu(true) },
-              { id: 'insert_above', label: 'Insert above', icon: ArrowUp, action: () => { insertRow(rowMenu.index, 'above'); onClose(); } },
-              { id: 'insert_below', label: 'Insert below', icon: ArrowDown, action: () => { insertRow(rowMenu.index, 'below'); onClose(); } },
-              { id: 'duplicate', label: 'Duplicate', icon: Copy, shortcut: 'Ctrl+D', action: () => { duplicateRow(rowMenu.index); onClose(); } },
+              ...(!rowMenu.isTableMenu ? [
+                { id: 'color', label: 'Color', icon: Palette, type: 'submenu', action: () => setColorMenu(true) },
+                { id: 'insert_above', label: 'Insert above', icon: ArrowUp, action: () => { insertRow(rowMenu.index, 'above'); onClose(); } },
+                { id: 'insert_below', label: 'Insert below', icon: ArrowDown, action: () => { insertRow(rowMenu.index, 'below'); onClose(); } },
+                { id: 'duplicate', label: 'Duplicate', icon: Copy, shortcut: 'Ctrl+D', action: () => { duplicateRow(rowMenu.index); onClose(); } },
+              ] : []),
               { id: 'convert_database', label: 'Turn into database', icon: Table, action: () => { convertToDatabase(); } },
               { id: 'export_csv', label: 'Export as CSV', icon: Download, action: () => { exportToCSV(); } },
-              { id: 'clear', label: 'Clear contents', icon: XCircle, action: () => { clearRow(rowMenu.index); onClose(); } },
-              { id: 'delete', label: 'Delete', icon: Trash2, danger: true, action: () => { deleteRow(rowMenu.index); onClose(); } }
+              ...(!rowMenu.isTableMenu ? [
+                { id: 'clear', label: 'Clear contents', icon: XCircle, action: () => { clearRow(rowMenu.index); onClose(); } },
+                { id: 'delete', label: 'Delete', icon: Trash2, danger: true, action: () => { deleteRow(rowMenu.index); onClose(); } }
+              ] : [])
             ]).map(opt => {
               const Icon = opt.icon;
               return (

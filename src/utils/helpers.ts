@@ -118,12 +118,21 @@ export function buildPageTree(pages: Page[]): any[] {
   return roots;
 }
 
-export function debounce<T extends (...args: any[]) => any>(fn: T, ms = 300): (...args: Parameters<T>) => void {
-  let timer: any;
-  return (...args: Parameters<T>) => {
+export type DebouncedFunction<T extends (...args: any[]) => any> = ((...args: Parameters<T>) => void) & {
+  cancel: () => void;
+};
+
+export function debounce<T extends (...args: any[]) => any>(fn: T, ms = 300): DebouncedFunction<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const debounced = (...args: Parameters<T>) => {
     clearTimeout(timer);
     timer = setTimeout(() => fn(...args), ms);
   };
+  debounced.cancel = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  return debounced;
 }
 
 export function formatDate(timestamp: number | null | undefined): string {
@@ -148,10 +157,9 @@ export function formatDateTime(timestamp: number | null | undefined): string {
 
 export function getPlainText(html: string | null | undefined): string {
   if (!html || typeof html !== 'string') return '';
-  if (typeof document !== 'undefined') {
-    const tmp = document.createElement('div');
-    tmp.innerHTML = html;
-    return (tmp.textContent || tmp.innerText || '').trim();
+  if (typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    return (doc.body?.textContent || '').trim();
   }
   return html.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
 }
@@ -167,7 +175,9 @@ export function createProperty(overrides: Partial<DatabaseProperty> = {}): Datab
   };
 }
 
-export function createDatabaseRow(schema: DatabaseProperty[] = [], overrides: Partial<DatabaseRow> = {}): DatabaseRow {
+const ROW_META_KEYS = new Set(['id', 'blockId', 'values', 'createdAt', 'updatedAt']);
+
+export function createDatabaseRow(schema: DatabaseProperty[] = [], overrides: Partial<DatabaseRow> & Record<string, any> = {}): DatabaseRow {
   const now = Date.now();
   const values: Record<string, any> = {};
   schema.forEach(prop => {
@@ -179,13 +189,22 @@ export function createDatabaseRow(schema: DatabaseProperty[] = [], overrides: Pa
       values[prop.id] = '';
     }
   });
+
+  if (overrides.values && typeof overrides.values === 'object') {
+    Object.assign(values, overrides.values);
+  }
+  for (const [k, v] of Object.entries(overrides)) {
+    if (!ROW_META_KEYS.has(k) && v !== undefined) {
+      values[k] = v;
+    }
+  }
+
   return {
-    id: createId(),
+    id: (overrides.id && String(overrides.id).trim() !== '' && overrides.id !== 'undefined') ? overrides.id : createId(),
     blockId: overrides.blockId || '',
     values,
-    createdAt: now,
-    updatedAt: now,
-    ...overrides,
+    createdAt: overrides.createdAt || now,
+    updatedAt: overrides.updatedAt || now,
   };
 }
 
@@ -211,13 +230,18 @@ export function generateLexicalOrder(prev: string | null = null, next: string | 
     if (last >= 'a' && last < 'z') return prev.slice(0, -1) + String.fromCharCode(last.charCodeAt(0) + 1);
     return prev + 'm';
   }
+  if (prev >= next) {
+    return prev + 'm';
+  }
 
+  let prefix = '';
   let i = 0;
-  while (true) {
+  while (i <= 100) {
     const charA = prev[i] || '`'; // ASCII 96, immediate predecessor of 'a' (97)
     const charB = next[i] || '{'; // ASCII 123, immediate successor of 'z' (122)
 
     if (charA === charB) {
+      prefix += charA === '`' ? 'a' : charA;
       i++;
       continue;
     }
@@ -226,12 +250,14 @@ export function generateLexicalOrder(prev: string | null = null, next: string | 
     const codeB = charB.charCodeAt(0);
 
     if (codeB - codeA > 1) {
-      return prev.slice(0, i) + String.fromCharCode(Math.floor((codeA + codeB) / 2));
-    } else {
-      i++;
-      if (i > 100) return prev + 'm';
+      return prefix + String.fromCharCode(Math.floor((codeA + codeB) / 2));
     }
+
+    // codeB - codeA === 1: must stay strictly below next[i] by keeping the lower char
+    prefix += charA === '`' ? '`' : charA;
+    i++;
   }
+  return prev + 'm';
 }
 
 /**
@@ -241,6 +267,11 @@ export function generateLexicalOrder(prev: string | null = null, next: string | 
 export function mergeHTML(html1: string | null | undefined, html2: string | null | undefined): string {
   if (!html1) return html2 || '<p></p>';
   if (!html2) return html1 || '<p></p>';
+
+  if (typeof DOMParser === 'undefined') {
+    const unwrap = (s: string) => s.trim().replace(/^<p(?:\s[^>]*)?>([\s\S]*)<\/p>$/i, '$1');
+    return `${unwrap(html1)}${unwrap(html2)}`;
+  }
 
   const parser = new DOMParser();
   const doc1 = parser.parseFromString(html1, 'text/html');

@@ -87,7 +87,10 @@ persistenceWorker.onmessage = (e) => {
 };
 
 // Send keys whenever they change (including null on vault lock)
-useSecurityStore.subscribe((state) => {
+useSecurityStore.subscribe((state, prevState) => {
+  if (state.isLocked && !prevState.isLocked) {
+    persistenceWorker.postMessage({ type: 'FORCE_FLUSH' });
+  }
   persistenceWorker.postMessage({
     type: 'INIT_KEYS',
     payload: { derivedKey: state.derivedKey || null, hmacKey: state.hmacKey || null }
@@ -100,6 +103,7 @@ const MAX_UNDO = 100;
 let _undoStack = []; // Array of { ops: Operation[], inverseOps: Operation[] }
 let _redoStack = [];
 let _activeTransaction = null;
+let _txMutex: Promise<void> = Promise.resolve();
 
 // ─── Middleware Pipeline ────────────────────────────────────────
 
@@ -151,86 +155,109 @@ export function registerHandler(type, handler) {
 
 export async function dispatch(command) {
   return trace(`command:${command.type}`, async () => {
-    const { type, payload, meta = {} } = command;
+    const clonedCommand = {
+      ...command,
+      payload: command.payload && typeof command.payload === 'object' ? { ...command.payload } : {},
+      meta: command.meta ? { ...command.meta } : {},
+    };
 
-    let finalCommand = command;
-    for (const mw of _middleware) {
-      finalCommand = await mw(finalCommand, (c) => c);
+    const runPipeline = (idx: number, cmd: any): Promise<any> => {
+      if (idx < _middleware.length) {
+        return _middleware[idx](cmd, (nextCmd: any) => runPipeline(idx + 1, nextCmd));
+      }
+      return executeCommand(cmd);
+    };
+
+    const executeCommand = async (finalCommand: any) => {
       if (!finalCommand) {
-        event('command:blocked', { type, reason: 'middleware' });
+        event('command:blocked', { type: clonedCommand.type, reason: 'middleware' });
         return null;
       }
-    }
 
-    const handler = _handlers.get(type);
-    if (!handler) {
-      console.error(`[CommandBus] No handler registered for: ${type}`);
-      return null;
-    }
-
-    const actorId = getActorId();
-    if (payload.entityType && payload.entityId) {
-      const requiredPerm = type.includes('/delete') ? Permission.ADMIN : Permission.WRITE;
-      if (!can(actorId, payload.entityType, payload.entityId, requiredPerm)) {
-        event('command:denied', { type, actorId });
-        throw new Error(`[ACL] Permission denied for ${type}`);
+      const { type, payload, meta = {} } = finalCommand;
+      const handler = _handlers.get(type);
+      if (!handler) {
+        console.error(`[CommandBus] No handler registered for: ${type}`);
+        return null;
       }
-    }
 
-    const transactionId = _activeTransaction?.id || nanoid(8);
-    const result = await handler(payload, { ...meta, actorId, transactionId });
-
-    if (!result) return null;
-
-    const { ops = [], inverseOps = [], returnValue } = result;
-
-    const currentTabId = getTabId();
-    for (const op of ops) {
-      op.meta = { ...op.meta, transactionId, tabId: currentTabId };
-      persistenceWorker.postMessage({ type: 'ENQUEUE_OP', payload: { op } });
-    }
-
-    if (ops.length > 0) {
-      const undoEntry = { ops, inverseOps, transactionId, type };
-      if (_activeTransaction) {
-        _activeTransaction.entries.push(undoEntry);
-      } else {
-        _undoStack.push(undoEntry);
-        if (_undoStack.length > MAX_UNDO) {
-          _undoStack = _undoStack.slice(-MAX_UNDO);
+      const actorId = getActorId();
+      const aclEntityType = payload.entityType || (type.startsWith('block/') ? EntityType.BLOCK : type.startsWith('page/') ? EntityType.PAGE : undefined);
+      const aclEntityId = payload.entityId || payload.blockId || payload.pageId || payload.id;
+      if (aclEntityType && aclEntityId) {
+        const requiredPerm = type.includes('/delete') ? Permission.ADMIN : Permission.WRITE;
+        if (!can(actorId, aclEntityType, aclEntityId, requiredPerm)) {
+          event('command:denied', { type, actorId });
+          throw new Error(`[ACL] Permission denied for ${type}`);
         }
-        _redoStack = []; 
       }
+
+      const transactionId = meta.transactionId || _activeTransaction?.id || nanoid(8);
+      const result = await handler(payload, { ...meta, actorId, transactionId });
+
+      if (!result) return null;
+
+      const { ops = [], inverseOps = [], returnValue } = result;
+
+      const currentTabId = getTabId();
+      for (const op of ops) {
+        op.meta = { ...op.meta, transactionId, tabId: currentTabId };
+        persistenceWorker.postMessage({ type: 'ENQUEUE_OP', payload: { op } });
+      }
+
+      if (ops.length > 0) {
+        const undoEntry = { ops, inverseOps, transactionId, type };
+        if (_activeTransaction) {
+          _activeTransaction.entries.push(undoEntry);
+        } else {
+          _undoStack.push(undoEntry);
+          if (_undoStack.length > MAX_UNDO) {
+            _undoStack = _undoStack.slice(-MAX_UNDO);
+          }
+          _redoStack = []; 
+        }
+      }
+
+      event('command:dispatched', { type, opsCount: ops.length });
+
+      return returnValue;
+    };
+
+    const res = await runPipeline(0, clonedCommand);
+    if (res === null) {
+      // Check if blocked by middleware before handler
     }
-
-    event('command:dispatched', { type, opsCount: ops.length });
-
-    return returnValue;
+    return res;
   });
 }
 
 // ─── Transactions ───────────────────────────────────────────────
 
 export async function transaction(fn) {
-  if (_activeTransaction) {
-    return fn();
-  }
+  let releaseLock!: () => void;
+  const prevLock = _txMutex;
+  _txMutex = new Promise<void>(resolve => {
+    releaseLock = resolve;
+  });
 
-  _activeTransaction = {
+  await prevLock;
+
+  const currentTx = {
     id: nanoid(8),
     entries: [],
   };
+  _activeTransaction = currentTx;
 
   try {
     const result = await fn();
 
-    if (_activeTransaction.entries.length > 0) {
-      const mergedOps = _activeTransaction.entries.flatMap(e => e.ops);
-      const mergedInverse = _activeTransaction.entries.flatMap(e => e.inverseOps).reverse();
+    if (currentTx.entries.length > 0) {
+      const mergedOps = currentTx.entries.flatMap(e => e.ops);
+      const mergedInverse = currentTx.entries.flatMap(e => e.inverseOps).reverse();
       _undoStack.push({
         ops: mergedOps,
         inverseOps: mergedInverse,
-        transactionId: _activeTransaction.id,
+        transactionId: currentTx.id,
         type: 'transaction',
       });
       if (_undoStack.length > MAX_UNDO) {
@@ -242,6 +269,7 @@ export async function transaction(fn) {
     return result;
   } finally {
     _activeTransaction = null;
+    releaseLock();
   }
 }
 
@@ -294,14 +322,21 @@ export function canRedo() { return _redoStack.length > 0; }
 
 export async function executeOp(operation) {
   const { entityType, entityId, op: opType, payload } = operation;
+  const opUpper = String(opType || '').toUpperCase();
 
   if (entityType === EntityType.BLOCK) {
     const store = useBlockStore.getState();
+    const activePageId =
+      usePageStore.getState().currentPageId ??
+      (store.blockOrder.length > 0 ? store.blockMap[store.blockOrder[0]]?.pageId : null);
 
-    switch (opType) {
+    switch (opUpper) {
       case OpType.CREATE: {
         const block = payload;
         if (!block) break;
+        if (activePageId && block.pageId && block.pageId !== activePageId) {
+          break;
+        }
         const newMap = { ...store.blockMap, [entityId]: block };
         const newOrder = store.blockOrder.includes(entityId) 
           ? [...store.blockOrder] 
@@ -321,6 +356,7 @@ export async function executeOp(operation) {
       }
 
       case OpType.DELETE: {
+        if (!store.blockMap[entityId]) break;
         const newMap = { ...store.blockMap };
         delete newMap[entityId];
         useBlockStore.setState({
@@ -335,7 +371,17 @@ export async function executeOp(operation) {
       case OpType.CHANGE_TYPE: {
         const current = store.blockMap[entityId];
         if (current && payload) {
-          const updated = { ...current, ...payload };
+          const mergedProps = (
+            payload.properties &&
+            typeof payload.properties === 'object' &&
+            !Array.isArray(payload.properties) &&
+            current.properties &&
+            typeof current.properties === 'object' &&
+            !Array.isArray(current.properties)
+          )
+            ? { ...current.properties, ...payload.properties }
+            : (payload.properties !== undefined ? payload.properties : current.properties);
+          const updated = { ...current, ...payload, properties: mergedProps };
           const newMap = { ...store.blockMap, [entityId]: updated };
           
           const sourceId = current.properties?.sourceBlockId;
@@ -381,7 +427,7 @@ export async function executeOp(operation) {
       }
     }
   } else if (entityType === EntityType.PAGE) {
-    switch (opType) {
+    switch (opUpper) {
       case OpType.CREATE: {
         if (!payload) break;
         if (payload.isArchived) {
@@ -429,7 +475,7 @@ export async function executeOp(operation) {
       }
     }
   } else if (entityType === 'CRDT') {
-    if (opType === 'CRDT_UPDATE' && entityId && typeof entityId === 'string') {
+    if (opUpper === 'CRDT_UPDATE' && entityId && typeof entityId === 'string') {
       const { applyRemoteUpdate } = await import('./crdtManager');
       await applyRemoteUpdate(entityId, payload.update);
     }

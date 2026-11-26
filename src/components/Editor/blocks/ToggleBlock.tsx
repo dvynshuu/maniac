@@ -9,6 +9,8 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 function ActiveToggleTitle({ block, level, expanded, engine }: { block: any; level?: number; expanded: boolean; engine: any }) {
   const placeholder = level ? `Toggle Heading ${level}` : 'Toggle heading';
   const headingClass = level ? ` block-heading${level} block-toggle-heading-title` : ' block-toggle-title';
+  const expandedRef = React.useRef(expanded);
+  expandedRef.current = expanded;
 
   return (
     <UniversalTextEditor
@@ -21,7 +23,7 @@ function ActiveToggleTitle({ block, level, expanded, engine }: { block: any; lev
         if (editor) {
           engine.updateBlock(block.id, { content: editor.getHTML() });
         }
-        if (expanded) {
+        if (expandedRef.current) {
           // Add a child inside the toggle
           engine.insertAfter(null, 'text', { parentId: block.id });
         } else {

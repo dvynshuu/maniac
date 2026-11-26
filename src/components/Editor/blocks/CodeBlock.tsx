@@ -4,14 +4,15 @@ import { useEditorEngine } from '../../../hooks/useEditorEngine';
 import { debounce } from '../../../utils/helpers';
 import { Copy, Check, WrapText, AlignLeft, Terminal, Eye, Code as CodeIcon, Columns, AlertCircle } from 'lucide-react';
 import mermaid from 'mermaid';
+import DOMPurify from 'dompurify';
 import Prism from 'prismjs';
 import 'prismjs/themes/prism-tomorrow.css';
 
-// Initialize mermaid once
+// Initialize mermaid once with strict security
 mermaid.initialize({
   startOnLoad: false,
   theme: 'dark',
-  securityLevel: 'loose',
+  securityLevel: 'strict',
   fontFamily: 'var(--font-sans, sans-serif)',
 });
 
@@ -65,8 +66,10 @@ export default function CodeBlock({ block }: { block: any }) {
   
   const engine = useEditorEngine(block.pageId);
   const focusBlockId = useBlockStore(s => s.focusBlockId);
+  const isDirtyRef = useRef(false);
 
   useEffect(() => {
+    if (document.activeElement === textareaRef.current || isDirtyRef.current) return;
     if (block.content !== content) {
       setContent(block.content || '');
     }
@@ -74,12 +77,20 @@ export default function CodeBlock({ block }: { block: any }) {
 
   const debouncedSave = useRef(
     debounce((id: string, text: string) => {
+      isDirtyRef.current = false;
       engine.updateBlock(id, { content: text });
     }, 600)
   ).current;
 
+  useEffect(() => {
+    return () => {
+      debouncedSave.cancel();
+    };
+  }, [debouncedSave]);
+
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const text = e.target.value;
+    isDirtyRef.current = true;
     setContent(text);
     debouncedSave(block.id, text);
   };
@@ -90,6 +101,7 @@ export default function CodeBlock({ block }: { block: any }) {
       const start = e.currentTarget.selectionStart;
       const end = e.currentTarget.selectionEnd;
       const nextText = content.substring(0, start) + '  ' + content.substring(end);
+      isDirtyRef.current = true;
       setContent(nextText);
       debouncedSave(block.id, nextText);
       setTimeout(() => {
@@ -100,6 +112,7 @@ export default function CodeBlock({ block }: { block: any }) {
     }
     if (e.key === 'Backspace' && content === '') {
       e.preventDefault();
+      debouncedSave.cancel();
       engine.convertType(block.id, 'text');
     }
   };
@@ -110,7 +123,7 @@ export default function CodeBlock({ block }: { block: any }) {
     }
   }, [focusBlockId, block.id]);
 
-  // Live Mermaid diagram rendering when language is 'mermaid'
+  // Live Mermaid diagram rendering (debounced + sanitized + orphan DOM cleanup)
   useEffect(() => {
     if (language !== 'mermaid') return;
     let cancelled = false;
@@ -122,20 +135,28 @@ export default function CodeBlock({ block }: { block: any }) {
     }
 
     const containerId = `code_mermaid_${renderId}_${Date.now()}`;
-    mermaid.render(containerId, trimmed)
-      .then(({ svg }) => {
-        if (!cancelled) {
-          setMermaidSvg(svg);
-          setMermaidError(null);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setMermaidError(err?.message || 'Syntax error in Mermaid diagram');
-        }
-      });
+    const timer = setTimeout(() => {
+      mermaid.render(containerId, trimmed)
+        .then(({ svg }) => {
+          if (!cancelled) {
+            setMermaidSvg(DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } }));
+            setMermaidError(null);
+          }
+        })
+        .catch((err) => {
+          document.getElementById(`d${containerId}`)?.remove();
+          document.getElementById(containerId)?.remove();
+          if (!cancelled) {
+            setMermaidError(err?.message || 'Syntax error in Mermaid diagram');
+          }
+        });
+    }, 250);
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      document.getElementById(`d${containerId}`)?.remove();
+    };
   }, [content, language, renderId]);
 
   const handleCopy = async () => {

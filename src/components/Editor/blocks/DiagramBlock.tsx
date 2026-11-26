@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useId } from 'react';
 import mermaid from 'mermaid';
+import DOMPurify from 'dompurify';
 import { 
   GitFork, Eye, Code as CodeIcon, Columns, 
   Copy, Check, AlertCircle, RefreshCw, Download 
@@ -8,11 +9,11 @@ import { useEditorEngine } from '../../../hooks/useEditorEngine';
 import { useBlockStore } from '../../../stores/blockStore';
 import { debounce } from '../../../utils/helpers';
 
-// Initialize mermaid once
+// Initialize mermaid once with strict security
 mermaid.initialize({
   startOnLoad: false,
   theme: 'dark',
-  securityLevel: 'loose',
+  securityLevel: 'strict',
   fontFamily: 'var(--font-sans, sans-serif)',
 });
 
@@ -84,8 +85,12 @@ export default function DiagramBlock({ block }: { block: any }) {
 
   const renderId = useId().replace(/[:]/g, '_');
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const blockPropsRef = useRef(block.properties);
+  blockPropsRef.current = block.properties;
+  const isDirtyRef = useRef(false);
 
   useEffect(() => {
+    if (document.activeElement === textareaRef.current || isDirtyRef.current) return;
     if (block.content && block.content !== code) {
       setCode(block.content);
     }
@@ -93,14 +98,21 @@ export default function DiagramBlock({ block }: { block: any }) {
 
   const debouncedSave = useRef(
     debounce((text: string) => {
+      isDirtyRef.current = false;
       engine.updateBlock(block.id, {
         content: text,
-        properties: { ...block.properties, code: text }
+        properties: { ...blockPropsRef.current, code: text }
       });
     }, 600)
   ).current;
 
-  // Render mermaid diagram
+  useEffect(() => {
+    return () => {
+      debouncedSave.cancel();
+    };
+  }, [debouncedSave]);
+
+  // Render mermaid diagram (debounced + sanitized + orphan DOM cleanup)
   useEffect(() => {
     let cancelled = false;
     const trimmed = code.trim();
@@ -112,27 +124,35 @@ export default function DiagramBlock({ block }: { block: any }) {
 
     setIsRendering(true);
     const containerId = `mermaid_${renderId}_${Date.now()}`;
+    const timer = setTimeout(() => {
+      mermaid.render(containerId, trimmed)
+        .then(({ svg }) => {
+          if (!cancelled) {
+            setSvgHtml(DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } }));
+            setErrorMsg(null);
+            setIsRendering(false);
+          }
+        })
+        .catch((err) => {
+          document.getElementById(`d${containerId}`)?.remove();
+          document.getElementById(containerId)?.remove();
+          if (!cancelled) {
+            setErrorMsg(err?.message || 'Syntax error in Mermaid diagram');
+            setIsRendering(false);
+          }
+        });
+    }, 250);
 
-    mermaid.render(containerId, trimmed)
-      .then(({ svg }) => {
-        if (!cancelled) {
-          setSvgHtml(svg);
-          setErrorMsg(null);
-          setIsRendering(false);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setErrorMsg(err?.message || 'Syntax error in Mermaid diagram');
-          setIsRendering(false);
-        }
-      });
-
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      document.getElementById(`d${containerId}`)?.remove();
+    };
   }, [code, renderId]);
 
   const handleCodeChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const val = e.target.value;
+    isDirtyRef.current = true;
     setCode(val);
     debouncedSave(val);
   };

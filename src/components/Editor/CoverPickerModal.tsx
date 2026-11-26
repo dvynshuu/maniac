@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import { X, Upload, Sparkles, Image as ImageIcon } from 'lucide-react';
 import { storeBlob } from '../../utils/blobService';
+import { sanitizeUrl } from '../../utils/sanitizer';
 
 const COVER_PRESETS = [
   {
@@ -49,10 +50,12 @@ export default function CoverPickerModal({ onSelectCover, onClose }) {
   };
 
   const handleApplyUrl = () => {
-    if (customUrl.trim()) {
-      onSelectCover(customUrl.trim());
-      onClose();
-    }
+    const trimmed = customUrl.trim();
+    if (!trimmed) return;
+    const safeUrl = sanitizeUrl(trimmed);
+    if (safeUrl === '#') return;
+    onSelectCover(safeUrl);
+    onClose();
   };
 
   return (

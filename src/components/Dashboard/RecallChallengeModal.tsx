@@ -114,13 +114,14 @@ export default function RecallChallengeModal({ duePages, updatePage, onClose }) 
     if (currentIndex >= duePages.length) {
       setCompleted(true);
       
-      // Update global daily streak when finishing the entire queue
-      const todayStr = new Date().toISOString().split('T')[0];
+      // Update global daily streak using local calendar dates
+      const now = new Date();
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       if (srsLastReviewDate !== todayStr) {
         let nextGlobalStreak = 1;
         if (srsLastReviewDate) {
-          const lastDate = new Date(srsLastReviewDate);
-          const todayDate = new Date(todayStr);
+          const lastDate = new Date(`${srsLastReviewDate}T00:00:00`);
+          const todayDate = new Date(`${todayStr}T00:00:00`);
           const diffDays = Math.round((todayDate.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24));
           if (diffDays === 1) {
             nextGlobalStreak = (srsStreak || 0) + 1;
@@ -132,6 +133,7 @@ export default function RecallChallengeModal({ duePages, updatePage, onClose }) 
     } else {
       setRevealed(false);
       setPagePreview('Loading preview...');
+      setClozeCards([]);
     }
   }, [currentIndex, duePages.length]);
 
@@ -152,29 +154,36 @@ export default function RecallChallengeModal({ duePages, updatePage, onClose }) 
         const detectedClozes = [];
 
         for (const block of sortedBlocks) {
-          let content = block.content || '';
-          if (key && block._isEncrypted && typeof content === 'string') {
+          let content = block.content ?? block.properties?.content ?? '';
+          if (key && (block._isEncrypted || (typeof content === 'string' && SecurityService.isEncrypted(content))) && typeof content === 'string') {
             try {
-              content = await SecurityService.decrypt(content, key);
+              content = (await SecurityService.decrypt(content, key)) ?? '[Decryption Failed]';
             } catch {
               content = '[Encrypted]';
             }
           }
-          const plainText = content.replace(/<[^>]*>/g, ' ').trim();
+          const plainText = String(content).replace(/<[^>]*>/g, ' ').trim();
           if (plainText) {
             textContents.push(plainText);
 
-            // Cloze detection: {{c1::answer}}
-            const clozeRegex = /\{\{c\d+::(.*?)\}\}/g;
+            // Cloze detection: {{c1::answer}} or {{c1::answer::hint}}
+            const clozeRegex = /\{\{c\d+::([^:}]+)(?:::([^}]+))?\}\}/g;
             let match;
             while ((match = clozeRegex.exec(plainText)) !== null) {
               const fullMatch = match[0];
-              const answer = match[1];
-              const maskedText = plainText.replace(fullMatch, ' [ ... ] ');
+              const answer = match[1].trim();
+              const hint = match[2] ? match[2].trim() : '...';
+              const stripOtherClozes = (s: string) => s.replace(/\{\{c\d+::([^:}]+)(?:::[^}]+)?\}\}/g, '$1');
+              const before = stripOtherClozes(plainText.slice(0, match.index));
+              const after = stripOtherClozes(plainText.slice(match.index + fullMatch.length));
+              const placeholder = ` [ ${hint} ] `;
               detectedClozes.push({
-                masked: maskedText,
+                masked: `${before}${placeholder}${after}`,
+                before,
+                after,
+                placeholder,
                 answer,
-                full: plainText
+                full: stripOtherClozes(plainText)
               });
             }
           }
@@ -344,11 +353,11 @@ export default function RecallChallengeModal({ duePages, updatePage, onClose }) 
                     <span>{clozeCards[0].masked}</span>
                   ) : (
                     <span>
-                      {clozeCards[0].masked.split(' [ ... ] ')[0]}
+                      {clozeCards[0].before}
                       <span style={{ background: 'var(--color-surface-3)', color: 'var(--color-fg)', padding: '2px 8px', borderRadius: '4px', border: '1px solid var(--color-border-strong)' }}>
                         {clozeCards[0].answer}
                       </span>
-                      {clozeCards[0].masked.split(' [ ... ] ')[1]}
+                      {clozeCards[0].after}
                     </span>
                   )}
                 </div>

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { PROPERTY_TYPES } from '../../utils/constants';
 import { formatDate, debounce } from '../../utils/helpers';
+import { sanitizeUrl } from '../../utils/sanitizer';
 
 import { ExternalLink, Mail, Phone, CheckSquare, Square, Check, Clock } from 'lucide-react';
 import SelectDropdown from './SelectDropdown';
@@ -179,6 +180,12 @@ export default function CellRenderer({
     [onChange]
   );
 
+  useEffect(() => {
+    return () => {
+      debouncedOnChange.cancel();
+    };
+  }, [debouncedOnChange]);
+
   const handleInputChange = (e) => {
     const val = e.target.value;
     setLocalValue(val);
@@ -186,24 +193,46 @@ export default function CellRenderer({
   };
 
   const handleBlur = () => {
+    debouncedOnChange.cancel();
     if (localValue !== value) {
       onChange(localValue);
     }
-    stopEditing();
+    stopEditing?.();
   };
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter') {
+      debouncedOnChange.cancel();
       if (localValue !== value) onChange(localValue);
-      stopEditing();
+      stopEditing?.();
     } else if (e.key === 'Escape') {
+      debouncedOnChange.cancel();
       setLocalValue(value); // Revert
-      stopEditing();
+      stopEditing?.();
     }
   };
 
   const relatedDatabaseId = property.config?.relatedDatabaseId;
   const relationPropertyId = property.config?.relationPropertyId;
+
+  // Subscribe reactively so AUTO_ID / RELATION / ROLLUP / FORMULA cells update when store changes
+  const autoIdRows = useDatabaseStore(s =>
+    property.type === PROPERTY_TYPES.AUTO_ID && blockId ? s.databases[blockId]?.rows : undefined
+  );
+  const blockSchema = useDatabaseStore(s =>
+    (property.type === PROPERTY_TYPES.ROLLUP || property.type === PROPERTY_TYPES.FORMULA) && blockId
+      ? s.databases[blockId]?.schema
+      : undefined
+  );
+  const rollupRelProp = property.type === PROPERTY_TYPES.ROLLUP && relationPropertyId
+    ? blockSchema?.find((p: any) => p.id === relationPropertyId)
+    : undefined;
+  const targetRelatedDbId = relatedDatabaseId || rollupRelProp?.config?.relatedDatabaseId;
+  const relatedDbState = useDatabaseStore(s =>
+    (property.type === PROPERTY_TYPES.RELATION || property.type === PROPERTY_TYPES.ROLLUP) && targetRelatedDbId
+      ? s.databases[targetRelatedDbId]
+      : undefined
+  );
 
   // Auto-initialize related databases if needed
   useEffect(() => {
@@ -240,12 +269,12 @@ export default function CellRenderer({
     const relatedRowIds = Array.isArray(relationVal) ? relationVal : [];
     if (relatedRowIds.length === 0) return null;
 
-    const currentSchema = useDatabaseStore.getState().getDatabaseData(blockId)?.schema || [];
+    const currentSchema = blockSchema || [];
     const relationProperty = currentSchema.find(p => p.id === relId);
     const relatedDbId = relationProperty?.config?.relatedDatabaseId;
     if (!relatedDbId) return null;
 
-    const relatedDb = useDatabaseStore.getState().databases[relatedDbId];
+    const relatedDb = relatedDbState || useDatabaseStore.getState().databases[relatedDbId];
     const relatedRows = relatedDb?.rows || [];
     if (relatedRows.length === 0) return null;
 
@@ -456,7 +485,7 @@ export default function CellRenderer({
             ref={inputRef}
             type="number"
             className="db-cell-input"
-            value={localValue || ''}
+            value={localValue ?? ''}
             onChange={handleInputChange}
             onBlur={handleBlur}
             onKeyDown={handleKeyDown}
@@ -495,8 +524,9 @@ export default function CellRenderer({
             property={property}
             value={value}
             onChange={onChange}
-            isEditing={isEditing}
-            stopEditing={stopEditing}
+            isEditing={!!isEditing}
+            stopEditing={() => stopEditing?.()}
+            blockId={blockId}
           />
         );
 
@@ -506,8 +536,9 @@ export default function CellRenderer({
             property={property}
             value={value}
             onChange={onChange}
-            isEditing={isEditing}
-            stopEditing={stopEditing}
+            isEditing={!!isEditing}
+            stopEditing={() => stopEditing?.()}
+            blockId={blockId}
             multi
           />
         );
@@ -522,7 +553,9 @@ export default function CellRenderer({
           />
         );
 
-      case PROPERTY_TYPES.URL:
+      case PROPERTY_TYPES.URL: {
+        const sanitized = value ? sanitizeUrl(String(value)) : '#';
+        const safeUrl = sanitized !== '#' ? sanitized : '';
         return isEditing ? (
           <input
             ref={inputRef}
@@ -536,13 +569,14 @@ export default function CellRenderer({
         ) : (
           <div className="db-cell-url flex items-center gap-2">
             <span className="truncate">{value || ''}</span>
-            {value && (
-              <a href={value} target="_blank" rel="noopener noreferrer" className="db-cell-link-icon">
+            {safeUrl && (
+              <a href={safeUrl} target="_blank" rel="noopener noreferrer" className="db-cell-link-icon">
                 <ExternalLink size={12} />
               </a>
             )}
           </div>
         );
+      }
 
       case PROPERTY_TYPES.EMAIL:
         return isEditing ? (
@@ -616,8 +650,7 @@ export default function CellRenderer({
       }
 
       case PROPERTY_TYPES.AUTO_ID: {
-        const currentData = useDatabaseStore.getState().getDatabaseData(blockId || '');
-        const rows = currentData?.rows || [];
+        const rows = autoIdRows || [];
         const rowIndex = rows.findIndex((r: any) => r.id === row?.id);
         const seqNum = rowIndex >= 0 ? rowIndex + 1 : 1;
         const prefix = property.config?.prefix || '';
@@ -633,7 +666,7 @@ export default function CellRenderer({
 
       case PROPERTY_TYPES.RELATION: {
         const selectedIds = Array.isArray(value) ? value : [];
-        const relatedDb = useDatabaseStore.getState().databases[relatedDatabaseId];
+        const relatedDb = relatedDbState;
         const relatedRows = relatedDb?.rows || [];
         const relatedSchema = relatedDb?.schema || [];
         const tProp = relatedSchema[0];
@@ -732,7 +765,7 @@ export default function CellRenderer({
       }
 
       case PROPERTY_TYPES.FORMULA: {
-        const currentSchema = useDatabaseStore.getState().getDatabaseData(blockId)?.schema || [];
+        const currentSchema = blockSchema || [];
         const formulaVal = resolvePropertyValue(row || { id: '', values: rowValues }, property, currentSchema);
         const num = parseFloat(formulaVal);
         if (formulaVal !== undefined && formulaVal !== null && formulaVal !== '' && !isNaN(num)) {

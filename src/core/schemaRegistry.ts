@@ -40,9 +40,22 @@ export function getRegisteredTypes(): string[] {
   return Array.from(_schemas.keys());
 }
 
+function cloneValue<T>(val: T): T {
+  if (val && typeof val === 'object') {
+    if (typeof structuredClone === 'function') {
+      return structuredClone(val);
+    }
+    return JSON.parse(JSON.stringify(val));
+  }
+  return val;
+}
+
 export function getDefaults(type: string): Record<string, any> {
   const schema = _schemas.get(type);
-  return schema ? { ...schema.defaults } : {};
+  if (!schema) return {};
+  const cloned = cloneValue(schema.defaults);
+  if (type === 'flashcard') cloned.nextReview = Date.now();
+  return cloned;
 }
 
 export function validate(type: string, properties: any): { errors: string[] } | null {
@@ -79,7 +92,10 @@ export function ensureDefaults(type: string, properties: Record<string, any> = {
   const schema = _schemas.get(type);
   if (!schema) return { ...properties };
 
-  const merged = { ...schema.defaults };
+  const merged = cloneValue(schema.defaults);
+  if (type === 'flashcard' && properties.nextReview === undefined) {
+    merged.nextReview = Date.now();
+  }
   for (const [key, value] of Object.entries(properties)) {
     if (value !== undefined) {
       merged[key] = value;

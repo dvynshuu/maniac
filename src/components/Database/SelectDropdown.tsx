@@ -9,7 +9,16 @@ export default function SelectDropdown({
   onChange, 
   isEditing, 
   stopEditing, 
-  multi = false 
+  multi = false,
+  blockId
+}: {
+  property: any;
+  value: any;
+  onChange: (val: any) => void;
+  isEditing: boolean;
+  stopEditing: () => void;
+  multi?: boolean;
+  blockId?: string;
 }) {
   const [search, setSearch] = useState('');
   const dropdownRef = useRef(null);
@@ -70,9 +79,12 @@ export default function SelectDropdown({
     };
 
     const newOptions = [...options, newOption];
-    await updateProperty(property.blockId, property.id, {
-      config: { ...(property.config || {}), options: newOptions }
-    });
+    const targetBlockId = blockId || property.blockId;
+    if (targetBlockId) {
+      await updateProperty(targetBlockId, property.id, {
+        config: { ...(property.config || {}), options: newOptions }
+      });
+    }
 
     handleToggleOption(newOption.id);
     setSearch('');

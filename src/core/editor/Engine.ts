@@ -8,6 +8,7 @@ import { Transaction } from './Transaction';
 import { useBlockStore } from '../../stores/blockStore';
 import { undo, redo } from '../commandBus';
 import { getActorId } from '../../db/actorId';
+import { mergeHTML } from '../../utils/helpers';
 import type { BlockType } from '../../types';
 
 export class EditorEngine {
@@ -79,13 +80,22 @@ export class EditorEngine {
     const index = blockOrder.indexOf(blockId);
     if (index <= 0) return;
 
-    const prevBlockId = blockOrder[index - 1];
-    const prevBlock = blockMap[prevBlockId];
     const currentBlock = blockMap[blockId];
+    if (!currentBlock) return;
 
-    if (currentBlock && prevBlock && currentBlock.parentId === prevBlock.parentId) {
+    // Scan backward for the nearest preceding sibling sharing the same parentId
+    let prevSiblingId: string | null = null;
+    for (let i = index - 1; i >= 0; i--) {
+      const candidate = blockMap[blockOrder[i]];
+      if (candidate && (candidate.parentId || null) === (currentBlock.parentId || null)) {
+        prevSiblingId = blockOrder[i];
+        break;
+      }
+    }
+
+    if (prevSiblingId) {
       const tx = this.startTransaction();
-      tx.moveBlock(blockId, prevBlockId, null);
+      tx.moveBlock(blockId, prevSiblingId, null);
       return tx.commit();
     }
   }
@@ -118,10 +128,11 @@ export class EditorEngine {
       ? { checked: false }
       : (targetType === block.type ? { ...block.properties } : {});
 
-    tx.createBlock(targetType, block.parentId, blockId, { 
-      content: contentAfter,
-      properties 
-    });
+    tx.createBlock(targetType, block.parentId, blockId, properties);
+    const createdOp = tx.ops[tx.ops.length - 1];
+    if (createdOp) {
+      createdOp.payload.content = contentAfter;
+    }
     
     return tx.commit();
   }
@@ -134,9 +145,27 @@ export class EditorEngine {
     if (!block || !target) return;
 
     const tx = this.startTransaction();
-    const combinedContent = target.content + block.content;
+    const combinedContent = mergeHTML(target.content, block.content);
     tx.updateBlock(targetId, { content: combinedContent });
-    tx.deleteBlock(blockId);
+
+    // Reparent direct children of the deleted block to targetId before deleting
+    const directChildren = store.blockOrder.filter(
+      id => store.blockMap[id]?.parentId === blockId
+    );
+    let lastChildId: string | null = null;
+    const targetExistingChildren = store.blockOrder.filter(
+      id => store.blockMap[id]?.parentId === targetId
+    );
+    if (targetExistingChildren.length > 0) {
+      lastChildId = targetExistingChildren[targetExistingChildren.length - 1];
+    }
+    for (const childId of directChildren) {
+      tx.moveBlock(childId, targetId, lastChildId);
+      lastChildId = childId;
+    }
+
+    // Delete only blockId itself (children have already been reparented)
+    tx.ops.push({ type: 'block/delete', payload: { blockId } });
     
     return tx.commit();
   }

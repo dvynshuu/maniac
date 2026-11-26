@@ -9,15 +9,17 @@ import {
   AlertCircle
 } from 'lucide-react';
 import ManiacLogo from '../components/Common/ManiacLogo';
+import EmojiIcon from '../components/Common/EmojiIcon';
 import SEO from '../seo/SEO';
 import { decompressSnapshot, cloneSnapshotToWorkspace } from '../utils/shareUtils';
+import { sanitize, sanitizeUrl } from '../utils/sanitizer';
 import './SharedPagePreview.css';
 
 export default function SharedPagePreview() {
   const navigate = useNavigate();
-  const [snapshot, setSnapshot] = useState(null);
+  const [snapshot, setSnapshot] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState<string | null>(null);
   const [cloning, setCloning] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -151,16 +153,23 @@ export default function SharedPagePreview() {
         {!loading && snapshot && (
           <article className="shared-doc-card">
             {/* Cover image if available */}
-            {snapshot.coverImage && (
-              <div className="shared-doc-cover">
-                <img src={snapshot.coverImage} alt="Document Cover" />
-              </div>
-            )}
+            {(() => {
+              const safeCover = snapshot.coverImage ? sanitizeUrl(snapshot.coverImage) : '#';
+              return safeCover !== '#' ? (
+                <div className="shared-doc-cover">
+                  <img src={safeCover} alt="Document Cover" />
+                </div>
+              ) : null;
+            })()}
 
             <div className="shared-doc-inner">
               {/* Icon & Title */}
               <div className="shared-doc-header">
-                {snapshot.icon && <div className="shared-doc-icon">{snapshot.icon}</div>}
+                {snapshot.icon && (
+                  <div className="shared-doc-icon">
+                    <EmojiIcon emoji={snapshot.icon} size={32} />
+                  </div>
+                )}
                 <h1 className="shared-doc-title">{snapshot.title}</h1>
                 <div className="shared-doc-meta">
                   <span>{snapshot.blocks?.length || 0} blocks</span>
@@ -171,9 +180,14 @@ export default function SharedPagePreview() {
 
               {/* Blocks */}
               <div className="shared-blocks-list">
-                {snapshot.blocks?.map((block, i) => (
-                  <SharedBlockItem key={block.id || i} block={block} />
-                ))}
+                {(() => {
+                  let numCounter = 0;
+                  return snapshot.blocks?.map((block: any, i: number) => {
+                    if (block.type === 'numbered') numCounter++;
+                    else numCounter = 0;
+                    return <SharedBlockItem key={block.id || i} block={block} numberIndex={numCounter} />;
+                  });
+                })()}
               </div>
             </div>
           </article>
@@ -203,56 +217,58 @@ export default function SharedPagePreview() {
   );
 }
 
-function SharedBlockItem({ block }) {
-  const content = block.content || '';
+function SharedBlockItem({ block, numberIndex = 1 }: { block: any; numberIndex?: number }) {
+  const safeContent = sanitize(block.content || '');
   const type = block.type || 'text';
 
   switch (type) {
     case 'heading1':
-      return <h2 className="sb-h1" dangerouslySetInnerHTML={{ __html: content }} />;
+      return <h2 className="sb-h1" dangerouslySetInnerHTML={{ __html: safeContent }} />;
     case 'heading2':
-      return <h3 className="sb-h2" dangerouslySetInnerHTML={{ __html: content }} />;
+      return <h3 className="sb-h2" dangerouslySetInnerHTML={{ __html: safeContent }} />;
     case 'heading3':
-      return <h4 className="sb-h3" dangerouslySetInnerHTML={{ __html: content }} />;
+      return <h4 className="sb-h3" dangerouslySetInnerHTML={{ __html: safeContent }} />;
     case 'bullet':
       return (
         <div className="sb-bullet">
           <span className="sb-dot">•</span>
-          <span dangerouslySetInnerHTML={{ __html: content }} />
+          <span dangerouslySetInnerHTML={{ __html: safeContent }} />
         </div>
       );
     case 'numbered':
       return (
         <div className="sb-numbered">
-          <span className="sb-number">1.</span>
-          <span dangerouslySetInnerHTML={{ __html: content }} />
+          <span className="sb-number">{numberIndex}.</span>
+          <span dangerouslySetInnerHTML={{ __html: safeContent }} />
         </div>
       );
     case 'todo':
       return (
         <div className="sb-todo">
           <input type="checkbox" checked={!!block.properties?.checked} readOnly />
-          <span className={block.properties?.checked ? 'sb-done' : ''} dangerouslySetInnerHTML={{ __html: content }} />
+          <span className={block.properties?.checked ? 'sb-done' : ''} dangerouslySetInnerHTML={{ __html: safeContent }} />
         </div>
       );
     case 'quote':
-      return <blockquote className="sb-quote" dangerouslySetInnerHTML={{ __html: content }} />;
+      return <blockquote className="sb-quote" dangerouslySetInnerHTML={{ __html: safeContent }} />;
     case 'code':
       return (
         <pre className="sb-code">
-          <code>{content.replace(/<[^>]*>/g, '')}</code>
+          <code>{String(block.content || '').replace(/<[^>]*>/g, '')}</code>
         </pre>
       );
     case 'callout':
       return (
         <div className="sb-callout">
-          <span className="sb-callout-icon">{block.properties?.icon || '💡'}</span>
-          <div className="sb-callout-text" dangerouslySetInnerHTML={{ __html: content }} />
+          <span className="sb-callout-icon">
+            <EmojiIcon emoji={block.properties?.icon || '💡'} size={16} />
+          </span>
+          <div className="sb-callout-text" dangerouslySetInnerHTML={{ __html: safeContent }} />
         </div>
       );
     case 'divider':
       return <hr className="sb-divider" />;
     default:
-      return <p className="sb-text" dangerouslySetInnerHTML={{ __html: content || '&nbsp;' }} />;
+      return <p className="sb-text" dangerouslySetInnerHTML={{ __html: safeContent || '&nbsp;' }} />;
   }
 }

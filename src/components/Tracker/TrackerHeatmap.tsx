@@ -113,7 +113,7 @@ export default function TrackerHeatmap({ tracker, entries, onRowClick, onAddEntr
 
   // Tooltip events
   const handleMouseEnter = (e, day, value) => {
-    if (day.isFuture) return;
+    if (day.isFuture || !containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
     const cellRect = e.target.getBoundingClientRect();
     const x = cellRect.left - rect.left + cellRect.width / 2;

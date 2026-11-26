@@ -12,20 +12,34 @@ import {
   BarChart
 } from 'lucide-react';
 import ManiacLogo from '../components/Common/ManiacLogo';
+import EmojiIcon from '../components/Common/EmojiIcon';
 import SEO from '../seo/SEO';
 import { TEMPLATES, getTemplateById } from '../data/templatesData';
 import { getTemplateDetailStructuredData } from '../seo/structuredData';
 import { cloneSnapshotToWorkspace, compressSnapshot } from '../utils/shareUtils';
+import { generateLexicalOrder } from '../utils/helpers';
 import './TemplateDetailPage.css';
+
+function buildTemplateBlocksSnapshot(blocks: any[]) {
+  let sortKey: string | null = null;
+  return blocks.map((b: any) => {
+    sortKey = generateLexicalOrder(sortKey, null);
+    return {
+      ...b,
+      sortOrder: sortKey,
+      orderKey: sortKey
+    };
+  });
+}
 
 export default function TemplateDetailPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
-  const template = getTemplateById(slug);
+  const template = getTemplateById(slug || '');
 
   const [cloning, setCloning] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [openFaq, setOpenFaq] = useState(null);
+  const [openFaq, setOpenFaq] = useState<number | null>(null);
 
   if (!template) {
     return (
@@ -58,10 +72,7 @@ export default function TemplateDetailPage() {
         title: template.title,
         icon: template.icon,
         fullWidth: true,
-        blocks: template.blocks.map(b => ({
-          ...b,
-          sortOrder: 'm'
-        }))
+        blocks: buildTemplateBlocksSnapshot(template.blocks)
       };
       const clonedPage = await cloneSnapshotToWorkspace(snapshot);
       navigate(`/app/page/${clonedPage.id}`);
@@ -78,10 +89,7 @@ export default function TemplateDetailPage() {
         title: template.title,
         icon: template.icon,
         fullWidth: true,
-        blocks: template.blocks.map(b => ({
-          ...b,
-          sortOrder: 'm'
-        }))
+        blocks: buildTemplateBlocksSnapshot(template.blocks)
       };
       const compressed = await compressSnapshot(snapshot);
       const shareUrl = `${window.location.origin}/share#data=${compressed}`;
@@ -180,7 +188,9 @@ export default function TemplateDetailPage() {
             </div>
 
             <div className="tpl-hero-header">
-              <div className="tpl-hero-icon" aria-hidden="true">{template.icon}</div>
+              <div className="tpl-hero-icon" aria-hidden="true">
+                <EmojiIcon emoji={template.icon} size={32} />
+              </div>
               <h1 className="tpl-hero-title">{template.title}</h1>
             </div>
 
@@ -252,7 +262,10 @@ export default function TemplateDetailPage() {
                   <span className="dot green" />
                 </div>
                 <div className="tpl-preview-status">
-                  <span>{template.icon} {template.title}</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <EmojiIcon emoji={template.icon} size={14} />
+                    <span>{template.title}</span>
+                  </span>
                 </div>
                 <div className="tpl-preview-badge">
                   READ-ONLY PREVIEW
@@ -273,7 +286,9 @@ export default function TemplateDetailPage() {
                     )}
                     {block.type === 'callout' && (
                       <div className="preview-callout">
-                        <span className="preview-callout-icon">{block.properties?.icon || '💡'}</span>
+                        <span className="preview-callout-icon">
+                          <EmojiIcon emoji={block.properties?.icon || '💡'} size={16} />
+                        </span>
                         <div className="preview-callout-text">{block.content}</div>
                       </div>
                     )}
@@ -393,7 +408,9 @@ export default function TemplateDetailPage() {
             <div className="tpl-related-grid">
               {relatedTemplates.map(rel => (
                 <Link to={`/templates/${rel.id}`} key={rel.id} className="tpl-related-card">
-                  <div className="tpl-related-icon">{rel.icon}</div>
+                  <div className="tpl-related-icon">
+                    <EmojiIcon emoji={rel.icon} size={22} />
+                  </div>
                   <div className="tpl-related-cat">{rel.category}</div>
                   <h3 className="tpl-related-title">{rel.title}</h3>
                   <p className="tpl-related-desc">{rel.summary}</p>

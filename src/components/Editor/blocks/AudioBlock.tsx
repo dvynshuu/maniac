@@ -6,6 +6,7 @@ import {
 import { useBlockStore } from '../../../stores/blockStore';
 import { storeBlob, loadBlobUrl, isBlobRef } from '../../../utils/blobService';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
+import { sanitizeUrl } from '../../../utils/sanitizer';
 
 function formatTime(seconds: number): string {
   if (isNaN(seconds) || seconds < 0) return '0:00';
@@ -52,7 +53,8 @@ export default function AudioBlock({ block }: { block: any }) {
         if (!cancelled) setRenderUrl(url);
       });
     } else {
-      setRenderUrl(ref);
+      const safe = sanitizeUrl(ref);
+      setRenderUrl(safe === '#' ? null : safe);
     }
 
     return () => { cancelled = true; };
@@ -66,12 +68,14 @@ export default function AudioBlock({ block }: { block: any }) {
 
   const togglePlay = () => {
     if (!audioRef.current) return;
-    if (isPlaying) {
+    if (!audioRef.current.paused) {
       audioRef.current.pause();
     } else {
-      audioRef.current.play().catch(e => console.warn('Audio play error:', e));
+      audioRef.current.play().catch(e => {
+        console.warn('Audio play error:', e);
+        setIsPlaying(false);
+      });
     }
-    setIsPlaying(!isPlaying);
   };
 
   const handleTimeUpdate = () => {
@@ -128,12 +132,13 @@ export default function AudioBlock({ block }: { block: any }) {
 
   const handleUrlSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!urlInput.trim()) return;
-    const filename = urlInput.split('/').pop()?.split('?')[0] || 'Audio Stream';
+    const safeUrl = sanitizeUrl(urlInput.trim());
+    if (!urlInput.trim() || safeUrl === '#') return;
+    const filename = safeUrl.split('/').pop()?.split('?')[0] || 'Audio Stream';
     engine.updateBlock(block.id, {
       properties: {
         ...block.properties,
-        src: urlInput.trim(),
+        src: safeUrl,
         name: filename,
         mimeType: 'audio/mpeg',
       }
@@ -173,6 +178,8 @@ export default function AudioBlock({ block }: { block: any }) {
           src={renderUrl || undefined}
           onTimeUpdate={handleTimeUpdate}
           onLoadedMetadata={handleLoadedMetadata}
+          onPlay={() => setIsPlaying(true)}
+          onPause={() => setIsPlaying(false)}
           onEnded={() => setIsPlaying(false)}
           preload="metadata"
         />

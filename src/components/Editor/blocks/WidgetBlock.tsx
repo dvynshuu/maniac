@@ -480,6 +480,16 @@ function PomodoroWidget({ settings, themeClass, textColor, bgColor, blockId, eng
   const [isRunning, setIsRunning] = useState(false);
   const intervalRef = useRef(null);
 
+  const audioCtxRef = useRef<AudioContext | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        audioCtxRef.current.close().catch(() => {});
+      }
+    };
+  }, []);
+
   useEffect(() => {
     if (!isRunning) {
       if (mode === 'focus') setTimeLeft(settings.workTime * 60);
@@ -493,9 +503,6 @@ function PomodoroWidget({ settings, themeClass, textColor, bgColor, blockId, eng
       intervalRef.current = setInterval(() => {
         setTimeLeft((prev) => {
           if (prev <= 1) {
-            setIsRunning(false);
-            clearInterval(intervalRef.current);
-            playBeep();
             return 0;
           }
           return prev - 1;
@@ -509,6 +516,13 @@ function PomodoroWidget({ settings, themeClass, textColor, bgColor, blockId, eng
     };
   }, [isRunning]);
 
+  useEffect(() => {
+    if (isRunning && timeLeft === 0) {
+      setIsRunning(false);
+      playBeep();
+    }
+  }, [isRunning, timeLeft]);
+
   const handleModeChange = (newMode) => {
     setMode(newMode);
     setIsRunning(false);
@@ -519,7 +533,14 @@ function PomodoroWidget({ settings, themeClass, textColor, bgColor, blockId, eng
 
   const playBeep = () => {
     try {
-      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const audioCtx = audioCtxRef.current;
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
       const oscillator = audioCtx.createOscillator();
       const gainNode = audioCtx.createGain();
       oscillator.connect(gainNode);
@@ -638,6 +659,18 @@ function ProgressWidget({ block, themeClass, textColor, bgColor, engine }) {
     setTargetInput(target.toString());
   }, [target]);
 
+  const confettiTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const confettiAnimRef = useRef<number | null>(null);
+  const progressCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (confettiTimeoutRef.current) clearTimeout(confettiTimeoutRef.current);
+      if (confettiAnimRef.current) cancelAnimationFrame(confettiAnimRef.current);
+      progressCleanupRef.current?.();
+    };
+  }, []);
+
   useEffect(() => {
     if (current >= target && prevCurrentRef.current < target) {
       triggerConfetti();
@@ -646,13 +679,16 @@ function ProgressWidget({ block, themeClass, textColor, bgColor, engine }) {
   }, [current, target]);
 
   const triggerConfetti = () => {
+    if (confettiTimeoutRef.current) clearTimeout(confettiTimeoutRef.current);
+    if (confettiAnimRef.current) cancelAnimationFrame(confettiAnimRef.current);
     setShowCanvas(true);
-    setTimeout(() => {
+    confettiTimeoutRef.current = setTimeout(() => {
       const canvas = canvasRef.current;
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
-      canvas.width = canvas.parentElement.offsetWidth || 400;
-      canvas.height = canvas.parentElement.offsetHeight || 140;
+      if (!ctx) return;
+      canvas.width = canvas.parentElement?.offsetWidth || 400;
+      canvas.height = canvas.parentElement?.offsetHeight || 140;
 
       const colors = ['#FFFFFF', '#E5E5E5', '#D4D4D4', '#A3A3A3', '#737373', '#525252'];
       const particles = [];
@@ -671,7 +707,6 @@ function ProgressWidget({ block, themeClass, textColor, bgColor, engine }) {
         });
       }
 
-      let animId;
       const render = () => {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         let active = 0;
@@ -695,8 +730,9 @@ function ProgressWidget({ block, themeClass, textColor, bgColor, engine }) {
         });
 
         if (active > 0) {
-          animId = requestAnimationFrame(render);
+          confettiAnimRef.current = requestAnimationFrame(render);
         } else {
+          confettiAnimRef.current = null;
           setShowCanvas(false);
         }
       };
@@ -792,15 +828,21 @@ function ProgressWidget({ block, themeClass, textColor, bgColor, engine }) {
       return val;
     };
 
+    progressCleanupRef.current?.();
     let finalVal = updateTempFromX(e.clientX);
 
     const handleMouseMove = (moveEvent) => {
       finalVal = updateTempFromX(moveEvent.clientX);
     };
 
-    const handleMouseUp = () => {
+    const cleanup = () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
+      progressCleanupRef.current = null;
+    };
+
+    const handleMouseUp = () => {
+      cleanup();
       setIsDraggingProgress(false);
 
       engine.updateBlock(block.id, {
@@ -815,6 +857,7 @@ function ProgressWidget({ block, themeClass, textColor, bgColor, engine }) {
       setTempCurrent(null);
     };
 
+    progressCleanupRef.current = cleanup;
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
   };
@@ -883,7 +926,7 @@ function ProgressWidget({ block, themeClass, textColor, bgColor, engine }) {
         widgetSettings: {
           ...settings,
           goals: updatedGoals,
-          target: updatedGoals.length,
+          target: updatedGoals.length > 0 ? updatedGoals.length : (settings.target || 10),
           current: updatedGoals.filter(g => g.completed).length
         }
       }

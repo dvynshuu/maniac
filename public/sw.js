@@ -110,6 +110,7 @@ self.addEventListener('fetch', (event) => {
           .catch(() => null);
 
         if (cachedResponse) {
+          event.waitUntil(fetchPromise);
           return cachedResponse;
         }
 

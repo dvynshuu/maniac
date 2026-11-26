@@ -335,18 +335,35 @@ const WORKER_CODE = `
     return lines.join('\\n\\n');
   }
 
-  // Batch sort key generation
+  // Batch sort key generation (base-26 monotonic fixed-width)
   function generateBatchSortKeys(count) {
+    if (count === 0) return [];
+    if (count === 1) return ['m'];
     const BASE = 'abcdefghijklmnopqrstuvwxyz';
-    const keys = [];
-    const step = BASE.length / (count + 1);
-    for (let i = 1; i <= count; i++) {
-      const pos = Math.min(Math.floor(step * i), BASE.length - 1);
-      let key = BASE[pos];
-      while (keys.includes(key)) {
-        key += BASE[Math.floor(Math.random() * BASE.length)];
+    if (count <= 25) {
+      const keys = [];
+      let prevCode = -1;
+      const step = 26 / (count + 1);
+      for (let i = 0; i < count; i++) {
+        let code = Math.floor(step * (i + 1));
+        if (code <= prevCode) code = prevCode + 1;
+        if (code > 25) code = 25;
+        prevCode = code;
+        keys.push(BASE[code]);
       }
-      keys.push(key);
+      if (new Set(keys).size === count) return keys;
+    }
+    const width = Math.max(2, Math.ceil(Math.log(count + 1) / Math.log(26)));
+    const keys = [];
+    for (let i = 0; i < count; i++) {
+      const num = i + 1;
+      let str = '';
+      for (let w = width - 1; w >= 0; w--) {
+        const base = Math.pow(26, w);
+        const digit = Math.floor(num / base) % 26;
+        str += BASE[digit];
+      }
+      keys.push(str);
     }
     return keys;
   }
@@ -753,7 +770,7 @@ const WORKER_CODE = `
         self.postMessage({ id, result, error: null });
       }
     } catch (err) {
-      self.postMessage({ id, result: null, error: err.message });
+      self.postMessage({ id, result: null, error: (err && err.message) ? err.message : String(err) });
     }
   };
 `;
@@ -769,6 +786,7 @@ function getWorker(): Worker {
     const blob = new Blob([WORKER_CODE], { type: 'application/javascript' });
     const url = URL.createObjectURL(blob);
     _worker = new Worker(url);
+    URL.revokeObjectURL(url);
 
     _worker.onmessage = (e: MessageEvent) => {
       const { id, result, error } = e.data;
@@ -782,9 +800,12 @@ function getWorker(): Worker {
 
     _worker.onerror = (err: ErrorEvent) => {
       console.error('[TransformWorker] Worker error:', err);
-      // Reject all pending
+      const brokenWorker = _worker;
+      _worker = null;
+      try { brokenWorker?.terminate(); } catch { /* ignore */ }
+      const errorObj = new Error(err?.message || 'Transform worker error');
       for (const [id, handler] of _pending) {
-        handler.reject(err);
+        handler.reject(errorObj);
         _pending.delete(id);
       }
     };
@@ -821,6 +842,17 @@ function postTransform(type: string, payload: any, transferables?: Transferable[
  * Extract and score words from HTML content in a worker.
  */
 export function workerExtractWords(content: string): Promise<{ words: string[]; frequencies: Record<string, number>; totalWords: number }> {
+  if (!isWorkerSupported()) {
+    const text = (content || '').replace(/<[^>]*>/g, ' ');
+    const words = text.toLowerCase().replace(/[^a-z0-9\s\u00C0-\u024F]/g, ' ').split(/\s+/).filter(w => w.length > 1 && w.length < 50);
+    const freq: Record<string, number> = {};
+    for (const w of words) freq[w] = (freq[w] || 0) + 1;
+    return Promise.resolve({
+      words: Object.keys(freq).sort((a, b) => freq[b] - freq[a]),
+      frequencies: freq,
+      totalWords: words.length,
+    });
+  }
   return postTransform('extractWords', { content });
 }
 
@@ -828,6 +860,25 @@ export function workerExtractWords(content: string): Promise<{ words: string[]; 
  * Convert blocks to Markdown in a worker.
  */
 export function workerToMarkdown(blocks: any[]): Promise<string> {
+  if (!isWorkerSupported()) {
+    const lines: string[] = [];
+    for (const block of blocks || []) {
+      const content = (block.content || '').replace(/<[^>]*>/g, '');
+      switch (block.type) {
+        case 'heading1': lines.push('# ' + content); break;
+        case 'heading2': lines.push('## ' + content); break;
+        case 'heading3': lines.push('### ' + content); break;
+        case 'todo': lines.push((block.properties?.checked ? '- [x] ' : '- [ ] ') + content); break;
+        case 'bullet': lines.push('- ' + content); break;
+        case 'numbered': lines.push('1. ' + content); break;
+        case 'quote': lines.push('> ' + content); break;
+        case 'code': lines.push('```' + (block.properties?.language || '') + '\n' + content + '\n```'); break;
+        case 'divider': lines.push('---'); break;
+        default: lines.push(content); break;
+      }
+    }
+    return Promise.resolve(lines.join('\n\n'));
+  }
   return postTransform('toMarkdown', { blocks });
 }
 
@@ -835,6 +886,35 @@ export function workerToMarkdown(blocks: any[]): Promise<string> {
  * Generate batch sort keys in a worker.
  */
 export function workerBatchSortKeys(count: number): Promise<string[]> {
+  if (!isWorkerSupported()) {
+    if (count === 0) return Promise.resolve([]);
+    if (count === 1) return Promise.resolve(['m']);
+    const BASE = 'abcdefghijklmnopqrstuvwxyz';
+    if (count <= 25) {
+      const keys: string[] = [];
+      let prevCode = -1;
+      const step = 26 / (count + 1);
+      for (let i = 0; i < count; i++) {
+        let code = Math.floor(step * (i + 1));
+        if (code <= prevCode) code = prevCode + 1;
+        if (code > 25) code = 25;
+        prevCode = code;
+        keys.push(BASE[code]);
+      }
+      if (new Set(keys).size === count) return Promise.resolve(keys);
+    }
+    const width = Math.max(2, Math.ceil(Math.log(count + 1) / Math.log(26)));
+    const keys: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const num = i + 1;
+      let str = '';
+      for (let w = width - 1; w >= 0; w--) {
+        str += BASE[Math.floor(num / Math.pow(26, w)) % 26];
+      }
+      keys.push(str);
+    }
+    return Promise.resolve(keys);
+  }
   return postTransform('batchSortKeys', { count });
 }
 
@@ -842,6 +922,16 @@ export function workerBatchSortKeys(count: number): Promise<string[]> {
  * Compute a JSON diff between two objects in a worker.
  */
 export function workerComputeDiff(before: any, after: any): Promise<Record<string, any>> {
+  if (!isWorkerSupported()) {
+    const changes: Record<string, any> = {};
+    const allKeys = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
+    for (const key of allKeys) {
+      if (JSON.stringify(before?.[key]) !== JSON.stringify(after?.[key])) {
+        changes[key] = { before: before?.[key], after: after?.[key] };
+      }
+    }
+    return Promise.resolve(changes);
+  }
   return postTransform('computeDiff', { before, after });
 }
 

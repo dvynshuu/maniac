@@ -1,5 +1,5 @@
 import { useEffect, lazy, Suspense } from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import { seedDefaultData } from '../../db/database';
 import { usePageStore } from '../../stores/pageStore';
 import { useTrackerStore } from '../../stores/trackerStore';
@@ -131,19 +131,21 @@ export default function WorkspaceApp() {
         useUIStore.getState().toggleCommandPalette();
       }
       // Command bus undo/redo (Ctrl+Z / Ctrl+Shift+Z)
+      const isEditableTarget = (el: Element | null) => {
+        if (!el) return false;
+        const tag = el.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+        if ((el as HTMLElement).isContentEditable) return true;
+        return Boolean(el.closest?.('.tiptap-editor'));
+      };
       if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !e.shiftKey) {
-        // Only intercept if not inside a TipTap editor
-        const active = document.activeElement;
-        const inEditor = active?.closest?.('.tiptap-editor');
-        if (!inEditor) {
+        if (!isEditableTarget(document.activeElement)) {
           e.preventDefault();
           undo();
         }
       }
       if ((e.metaKey || e.ctrlKey) && ((e.key === 'z' && e.shiftKey) || e.key === 'y')) {
-        const active = document.activeElement;
-        const inEditor = active?.closest?.('.tiptap-editor');
-        if (!inEditor) {
+        if (!isEditableTarget(document.activeElement)) {
           e.preventDefault();
           redo();
         }
@@ -184,6 +186,7 @@ export default function WorkspaceApp() {
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/page/:pageId" element={<PageEditor />} />
+            <Route path="*" element={<Navigate to="/app" replace />} />
           </Routes>
         </Suspense>
       </AppLayout>

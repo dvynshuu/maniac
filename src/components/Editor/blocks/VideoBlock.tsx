@@ -3,6 +3,7 @@ import { Video as VideoIcon, ExternalLink, Trash2 } from 'lucide-react';
 import { useBlockStore } from '../../../stores/blockStore';
 import { storeBlob, loadBlobUrl, isBlobRef } from '../../../utils/blobService';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
+import { sanitizeUrl } from '../../../utils/sanitizer';
 
 export default function VideoBlock({ block }: { block: any }) {
   const engine = useEditorEngine(block.pageId);
@@ -41,7 +42,8 @@ export default function VideoBlock({ block }: { block: any }) {
         if (!cancelled) setRenderUrl(url);
       });
     } else {
-      setRenderUrl(ref);
+      const safe = sanitizeUrl(ref);
+      setRenderUrl(safe === '#' ? null : safe);
     }
 
     return () => { cancelled = true; };
@@ -70,11 +72,12 @@ export default function VideoBlock({ block }: { block: any }) {
 
   const handleUrlSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!urlInput.trim()) return;
+    const safeUrl = sanitizeUrl(urlInput.trim());
+    if (!urlInput.trim() || safeUrl === '#') return;
     engine.updateBlock(block.id, {
       properties: {
         ...block.properties,
-        src: urlInput.trim(),
+        src: safeUrl,
         name: 'Video',
         mimeType: 'video/mp4',
       }
@@ -94,20 +97,15 @@ export default function VideoBlock({ block }: { block: any }) {
     });
   };
 
-  // Resizing logic
-  const startResizing = (e: React.MouseEvent, direction: string) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsResizing(true);
-    resizeStartRef.current = {
-      x: e.clientX,
-      width: wrapperRef.current?.offsetWidth || 0,
-      direction
-    };
-    window.addEventListener('mousemove', handleResizing);
-    window.addEventListener('mouseup', stopResizing);
-  };
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
 
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+    };
+  }, []);
+
+  // Resizing logic
   const handleResizing = (e: MouseEvent) => {
     if (!resizeStartRef.current || !wrapperRef.current) return;
     const delta = e.clientX - resizeStartRef.current.x;
@@ -122,8 +120,7 @@ export default function VideoBlock({ block }: { block: any }) {
 
   const stopResizing = () => {
     setIsResizing(false);
-    window.removeEventListener('mousemove', handleResizing);
-    window.removeEventListener('mouseup', stopResizing);
+    resizeCleanupRef.current?.();
 
     if (wrapperRef.current) {
       const parentWidth = wrapperRef.current.parentElement?.offsetWidth || 800;
@@ -133,6 +130,26 @@ export default function VideoBlock({ block }: { block: any }) {
       });
     }
     resizeStartRef.current = null;
+  };
+
+  const startResizing = (e: React.MouseEvent, direction: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    resizeCleanupRef.current?.();
+    setIsResizing(true);
+    resizeStartRef.current = {
+      x: e.clientX,
+      width: wrapperRef.current?.offsetWidth || 0,
+      direction
+    };
+    const cleanup = () => {
+      window.removeEventListener('mousemove', handleResizing);
+      window.removeEventListener('mouseup', stopResizing);
+      resizeCleanupRef.current = null;
+    };
+    resizeCleanupRef.current = cleanup;
+    window.addEventListener('mousemove', handleResizing);
+    window.addEventListener('mouseup', stopResizing);
   };
 
   if (renderUrl || src || hash) {

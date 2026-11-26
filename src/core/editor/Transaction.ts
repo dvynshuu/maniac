@@ -44,18 +44,21 @@ export class Transaction {
       const existing = Transaction._bufferedOps.get(key);
       if (existing) {
         if (existing.timer) clearTimeout(existing.timer);
+        const mergedProps = (existing.updates.properties !== undefined || updates.properties !== undefined)
+          ? {
+              ...(typeof existing.updates.properties === 'object' && existing.updates.properties ? existing.updates.properties : {}),
+              ...(typeof updates.properties === 'object' && updates.properties ? updates.properties : {}),
+            }
+          : undefined;
         existing.updates = {
           ...existing.updates,
           ...updates,
-          properties: {
-            ...(existing.updates.properties || {}),
-            ...(updates.properties || {}),
-          }
+          ...(mergedProps !== undefined ? { properties: mergedProps } : {}),
         };
         existing.resolvers.push(resolve);
         existing.rejecters.push(reject);
         existing.timer = setTimeout(() => {
-          Transaction.flushBufferedBlock(key);
+          Transaction.flushBufferedBlock(key).catch(() => {});
         }, delayMs);
       } else {
         const entry: BufferedEntry = {
@@ -65,7 +68,7 @@ export class Transaction {
           resolvers: [resolve],
           rejecters: [reject],
           timer: setTimeout(() => {
-            Transaction.flushBufferedBlock(key);
+            Transaction.flushBufferedBlock(key).catch(() => {});
           }, delayMs),
         };
         Transaction._bufferedOps.set(key, entry);
@@ -231,13 +234,16 @@ export class Transaction {
         if (blockUpdateIndices.has(bId)) {
           const idx = blockUpdateIndices.get(bId)!;
           const prev = coalescedOps[idx];
+          const mergedProps = (prev.payload.updates?.properties !== undefined || op.payload.updates?.properties !== undefined)
+            ? {
+                ...(typeof prev.payload.updates?.properties === 'object' && prev.payload.updates.properties ? prev.payload.updates.properties : {}),
+                ...(typeof op.payload.updates?.properties === 'object' && op.payload.updates.properties ? op.payload.updates.properties : {}),
+              }
+            : undefined;
           prev.payload.updates = {
             ...prev.payload.updates,
             ...op.payload.updates,
-            properties: {
-              ...(prev.payload.updates?.properties || {}),
-              ...(op.payload.updates?.properties || {}),
-            }
+            ...(mergedProps !== undefined ? { properties: mergedProps } : {}),
           };
           continue;
         } else {

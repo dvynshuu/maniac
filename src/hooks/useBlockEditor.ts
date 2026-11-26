@@ -74,6 +74,8 @@ export interface UseBlockEditorOptions {
  * Handles: editor instance creation, focus management, debounced persistence,
  * undo tracking, and keyboard shortcuts (Enter to create new block, Backspace to delete).
  */
+const EMPTY_EXTENSIONS: string[] = [];
+
 export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) {
   const {
     placeholder = "Type '/' for commands",
@@ -82,15 +84,32 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
     multiline = true,
     onEnter,
     onBackspace,
-    disableExtensions = [],
+    disableExtensions = EMPTY_EXTENSIONS,
   } = options;
 
   const engine = useEditorEngine(block.pageId);
   const setSelection = useSelectionStore(s => s.setSelection);
   const isFocusedTarget = useBlockStore(s => s.focusBlockId === block.id);
+  const focusPosition = useBlockStore(s => (s.focusBlockId === block.id ? s.focusPosition : null));
 
   const isFirstLoad = useRef(true);
+  const seededBlockIdRef = useRef(block.id);
+  if (seededBlockIdRef.current !== block.id) {
+    seededBlockIdRef.current = block.id;
+    isFirstLoad.current = true;
+  }
   const lastSavedContentRef = useRef(block.content);
+
+  const blockRef = useRef(block);
+  blockRef.current = block;
+  const onEnterRef = useRef(onEnter);
+  onEnterRef.current = onEnter;
+  const onBackspaceRef = useRef(onBackspace);
+  onBackspaceRef.current = onBackspace;
+  const newBlockTypeRef = useRef(newBlockType);
+  newBlockTypeRef.current = newBlockType;
+  const backspaceActionRef = useRef(backspaceAction);
+  backspaceActionRef.current = backspaceAction;
 
   // Build StarterKit config — disable extensions the caller doesn't want
   const starterKitConfig = useMemo(() => {
@@ -107,15 +126,20 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
     // Auto-sync cloze deletions & Q/A syntax into intelligenceStore (debounced during idle time)
     try {
       const allBlocks = Object.values(useBlockStore.getState().blockMap);
-      scheduleIdleFlashcardSync(block.pageId, allBlocks, 350);
+      scheduleIdleFlashcardSync(blockRef.current.pageId, allBlocks, 350);
     } catch (e) {
       /* ignore sync error */
     }
-  }, [engine, block.pageId]);
+  }, [engine]);
+
+  const saveContentRef = useRef(saveContent);
+  saveContentRef.current = saveContent;
 
   const debouncedSaveRef = useRef<any>(null);
   if (!debouncedSaveRef.current) {
-    debouncedSaveRef.current = debounce(saveContent, 350);
+    debouncedSaveRef.current = debounce((bId: string, html: string) => {
+      saveContentRef.current(bId, html);
+    }, 350);
   }
 
   const extensions = useMemo(() => [
@@ -128,7 +152,7 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
       blockquote: false,
       codeBlock: false,
       horizontalRule: false,
-      history: false, // Collaboration extension brings its own history or we rely on CommandBus for structural undo
+      undoRedo: false, // Collaboration extension brings its own history or we rely on CommandBus for structural undo
       link: false,
       underline: false,
     }),
@@ -211,12 +235,13 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
             }
 
             if (targetType) {
+              const curBlock = blockRef.current;
               event.preventDefault();
               editor.commands.clearContent();
               if (targetType === 'divider') {
                 engine.startTransaction()
-                  .convertType(block.id, 'divider')
-                  .createBlock('text', block.parentId, block.id)
+                  .convertType(curBlock.id, 'divider')
+                  .createBlock('text', curBlock.parentId, curBlock.id)
                   .commit()
                   .then((results) => {
                     const newBlock = results?.[1];
@@ -226,11 +251,11 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
                   });
               } else {
                 engine.startTransaction()
-                  .updateBlock(block.id, { content: '' })
-                  .convertType(block.id, targetType)
+                  .updateBlock(curBlock.id, { content: '' })
+                  .convertType(curBlock.id, targetType)
                   .commit()
                   .then(() => {
-                    useBlockStore.getState().setFocusBlock(block.id, 'start');
+                    useBlockStore.getState().setFocusBlock(curBlock.id, 'start');
                   });
               }
               return true;
@@ -264,8 +289,10 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
 
         // Enter — split block
         if (event.key === 'Enter' && !event.shiftKey) {
-          if (onEnter) {
-            const handled = onEnter(editor);
+          const curBlock = blockRef.current;
+          const enterCb = onEnterRef.current;
+          if (enterCb) {
+            const handled = enterCb(editor);
             if (handled) return true;
           }
 
@@ -273,9 +300,9 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
 
           // If in an empty non-text block (bullet, numbered, todo, quote, callout),
           // hitting Enter smoothly breaks out to regular text!
-          if (editor.isEmpty && block.type !== 'text') {
-            engine.convertType(block.id, 'text');
-            useBlockStore.getState().setFocusBlock(block.id, 'start');
+          if (editor.isEmpty && curBlock.type !== 'text') {
+            engine.convertType(curBlock.id, 'text');
+            useBlockStore.getState().setFocusBlock(curBlock.id, 'start');
             return true;
           }
           
@@ -298,15 +325,16 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
           // Determine target new block type:
           // If at end of heading/quote/callout, create normal text block.
           // If list item, keep list item type.
+          const curNewBlockType = newBlockTypeRef.current;
           const targetNewType = isAtEnd
-            ? newBlockType
-            : (['bullet', 'numbered', 'todo'].includes(block.type) ? block.type : newBlockType);
+            ? curNewBlockType
+            : (['bullet', 'numbered', 'todo'].includes(curBlock.type) ? curBlock.type : curNewBlockType);
 
           // Optimistically truncate current editor immediately for zero-lag feeling
           editor.chain().deleteRange({ from: pos, to: doc.content.size }).run();
 
           // Perform split
-          engine.split(block.id, htmlBefore, htmlAfter, targetNewType).then((results) => {
+          engine.split(curBlock.id, htmlBefore, htmlAfter, targetNewType).then((results) => {
             if (results && results[1]) {
               const newBlock = results[1];
               // Set focus position to start of the new block
@@ -318,8 +346,11 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
 
         // Backspace — convert, delete, or merge
         if (event.key === 'Backspace') {
-          if (onBackspace) {
-            const handled = onBackspace(editor);
+          const curBlock = blockRef.current;
+          const curBackspaceAction = backspaceActionRef.current;
+          const backspaceCb = onBackspaceRef.current;
+          if (backspaceCb) {
+            const handled = backspaceCb(editor);
             if (handled) return true;
           }
 
@@ -327,15 +358,16 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
           
           if (editor.isEmpty) {
             event.preventDefault();
-            if (backspaceAction === 'convert' && block.type !== 'text') {
-              engine.convertType(block.id, 'text');
-              useBlockStore.getState().setFocusBlock(block.id, 'start');
+            if (curBackspaceAction === 'convert' && curBlock.type !== 'text') {
+              engine.convertType(curBlock.id, 'text');
+              useBlockStore.getState().setFocusBlock(curBlock.id, 'start');
             } else {
-              const prevId = getNextEditableBlockId(block.id, 'up');
+              const prevId = getNextEditableBlockId(curBlock.id, 'up');
               if (prevId) {
                 useBlockStore.getState().setFocusBlock(prevId, 'end', 'up');
               }
-              engine.startTransaction().deleteBlock(block.id).commit();
+              debouncedSaveRef.current?.cancel?.();
+              engine.startTransaction().deleteBlock(curBlock.id).commit();
             }
             return true;
           }
@@ -344,33 +376,35 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
             event.preventDefault();
 
             // If non-text block at pos 1, convert to text first
-            if (block.type !== 'text' && backspaceAction === 'convert') {
-              engine.convertType(block.id, 'text');
-              useBlockStore.getState().setFocusBlock(block.id, 'start');
+            if (curBlock.type !== 'text' && curBackspaceAction === 'convert') {
+              engine.convertType(curBlock.id, 'text');
+              useBlockStore.getState().setFocusBlock(curBlock.id, 'start');
               return true;
             }
             
-            const prevId = getNextEditableBlockId(block.id, 'up');
+            const prevId = getNextEditableBlockId(curBlock.id, 'up');
             if (prevId) {
               const prevBlock = useBlockStore.getState().blockMap[prevId];
               if (prevBlock) {
                 const prevText = getPlainText(prevBlock.content);
                 const oldTextLength = prevText.length;
+                const liveHtml = sanitize(editor.getHTML());
                 
                 // Merge contents based on type
                 let mergedHtml;
                 if (prevBlock.type === 'code') {
-                  mergedHtml = prevBlock.content + '\n' + getPlainText(block.content);
-                } else if (block.type === 'code') {
-                  mergedHtml = mergeHTML(prevBlock.content, `<p>${block.content}</p>`);
+                  mergedHtml = prevBlock.content + '\n' + getPlainText(liveHtml);
+                } else if (curBlock.type === 'code') {
+                  mergedHtml = mergeHTML(prevBlock.content, `<p>${liveHtml}</p>`);
                 } else {
-                  mergedHtml = mergeHTML(prevBlock.content, block.content);
+                  mergedHtml = mergeHTML(prevBlock.content, liveHtml);
                 }
 
                 // Batch the update and deletion
+                debouncedSaveRef.current?.cancel?.();
                 engine.startTransaction()
                   .updateBlock(prevId, { content: mergedHtml })
-                  .deleteBlock(block.id)
+                  .deleteBlock(curBlock.id)
                   .commit();
                 
                 // Focus previous block at the junction
@@ -429,9 +463,11 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
       }
     },
     onBlur: ({ editor: ed }) => {
+      debouncedSaveRef.current?.cancel?.();
+      const curBlock = blockRef.current;
       const html = sanitize(ed.getHTML());
-      if (html !== lastSavedContentRef.current && html !== block.content) {
-        saveContent(block.id, html);
+      if (html !== lastSavedContentRef.current && html !== curBlock.content) {
+        saveContentRef.current(curBlock.id, html);
       }
     },
   }, [block.id, block.type, saveContent]);
@@ -451,8 +487,11 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
         const hasYjsContent = fragment && fragment.length > 0;
 
         isFirstLoad.current = false;
-        if (editor.isEmpty && !hasYjsContent && block.content) {
+        if (hasYjsContent) {
+          lastSavedContentRef.current = sanitize(editor.getHTML());
+        } else if (editor.isEmpty && block.content) {
           editor.commands.setContent(block.content, { emitUpdate: false });
+          lastSavedContentRef.current = block.content;
         }
       }
     };
@@ -472,8 +511,9 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
 
   // Focus management: immediate focus if DOM connected, rAF fallback
   useEffect(() => {
+    let rafId: number | null = null;
     if (editor && isFocusedTarget && !editor.isFocused) {
-      const position = useBlockStore.getState().focusPosition || 'end';
+      const position = focusPosition || 'end';
       const focusEditor = () => {
         if (!editor.isDestroyed) {
           editor.commands.focus(position);
@@ -483,15 +523,19 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
       if (editor.view?.dom && document.body.contains(editor.view.dom)) {
         focusEditor();
       } else {
-        requestAnimationFrame(focusEditor);
+        rafId = requestAnimationFrame(focusEditor);
       }
     }
-  }, [isFocusedTarget, block.id, editor]);
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, [isFocusedTarget, focusPosition, block.id, editor]);
 
   // Flush uncommitted changes immediately on unmount and clean activeEditor ref
   useEffect(() => {
     return () => {
-      if (editor && !editor.isDestroyed) {
+      debouncedSaveRef.current?.cancel?.();
+      if (editor && !editor.isDestroyed && useBlockStore.getState().blockMap[block.id]) {
         const rawHtml = editor.getHTML();
         const cleanHtml = sanitize(rawHtml);
         if (cleanHtml !== lastSavedContentRef.current) {

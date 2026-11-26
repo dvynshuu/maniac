@@ -154,7 +154,15 @@ registerHandler('block/update', async (payload) => {
   // Removed direct DB write and encryption to defer to persistenceWorker
 
   // Operation log
-  const opPayload = { ...safeUpdates, sortOrder, orderKey: sortOrder, version: nextVersion, updatedLogical: now, updatedAt: now };
+  const opPayload = {
+    ...safeUpdates,
+    ...(safeUpdates.properties !== undefined ? { properties: mergedBlock.properties } : {}),
+    sortOrder,
+    orderKey: sortOrder,
+    version: nextVersion,
+    updatedLogical: now,
+    updatedAt: now
+  };
   const op = createOp(EntityType.BLOCK, blockId, OpType.UPDATE, opPayload, prevPayload);
   const inverseOp = createOp(EntityType.BLOCK, blockId, OpType.UPDATE, prevPayload, opPayload);
 
@@ -513,12 +521,16 @@ registerHandler('page/delete', async (payload) => {
   const pageId = payload.pageId || payload.id;
   if (!pageId || pageId === 'undefined') return null;
   const store = usePageStore.getState();
-  const page = store.pages.find(p => p.id === pageId) || store.archivedPages.find(p => p.id === pageId);
+  const allPages = [...store.pages, ...store.archivedPages];
+  const page = allPages.find(p => p.id === pageId);
   if (!page) return null;
 
-  // Collect all descendant IDs
+  // Collect all descendant IDs across active and archived pages (cycle-safe)
+  const visited = new Set<string>();
   const collectIds = (parentId: string): string[] => {
-    const children = store.pages.filter(p => p.parentId === parentId);
+    if (visited.has(parentId)) return [];
+    visited.add(parentId);
+    const children = allPages.filter(p => p.parentId === parentId);
     let ids = [parentId];
     for (const child of children) {
       ids = [...ids, ...collectIds(child.id)];
@@ -526,17 +538,68 @@ registerHandler('page/delete', async (payload) => {
     return ids;
   };
   const idsToDelete = collectIds(pageId).filter(id => Boolean(id) && id !== 'undefined');
-  const pagesBackup = store.pages.filter(p => idsToDelete.includes(p.id));
+  const idSet = new Set(idsToDelete);
+  const pagesBackup = allPages.filter(p => idSet.has(p.id));
+
+  // Capture blocks belonging to deleted pages so Undo restores page contents
+  const blockStore = useBlockStore.getState();
+  const blocksById = new Map<string, any>();
+  for (const id of blockStore.blockOrder) {
+    const b = blockStore.blockMap[id];
+    if (b && idSet.has(b.pageId)) {
+      blocksById.set(b.id, b);
+    }
+  }
+  try {
+    const dbBlocks = await db.blocks.where('pageId').anyOf(idsToDelete).toArray();
+    const key = useSecurityStore.getState().derivedKey;
+    for (const b of dbBlocks) {
+      if (blocksById.has(b.id)) continue;
+      let content = b.content;
+      let props: any = b.properties;
+      if (b._isEncrypted && key) {
+        if (typeof content === 'string' && SecurityService.isEncrypted(content)) {
+          try { content = (await SecurityService.decrypt(content, key)) ?? content; } catch { /* keep raw */ }
+        }
+        if (typeof props === 'string' && SecurityService.isEncrypted(props)) {
+          try {
+            const dec = await SecurityService.decrypt(props, key);
+            if (dec) props = JSON.parse(dec);
+          } catch { /* keep raw */ }
+        }
+      }
+      blocksById.set(b.id, { ...b, content, properties: props });
+    }
+  } catch { /* ignore in mock environments */ }
+
+  const activeBlockMap = { ...blockStore.blockMap };
+  let activeBlocksChanged = false;
+  for (const bId of Object.keys(activeBlockMap)) {
+    if (idSet.has(activeBlockMap[bId]?.pageId)) {
+      delete activeBlockMap[bId];
+      activeBlocksChanged = true;
+    }
+  }
+  if (activeBlocksChanged) {
+    useBlockStore.setState({
+      blockMap: activeBlockMap,
+      blockOrder: blockStore.blockOrder.filter(id => Boolean(activeBlockMap[id])),
+      focusBlockId: blockStore.focusBlockId && !activeBlockMap[blockStore.focusBlockId] ? null : blockStore.focusBlockId,
+    });
+  }
 
   usePageStore.setState(s => ({
-    pages: s.pages.filter(p => !idsToDelete.includes(p.id)),
-    archivedPages: s.archivedPages.filter(p => !idsToDelete.includes(p.id)),
-    currentPageId: idsToDelete.includes(s.currentPageId || '') ? null : s.currentPageId,
+    pages: s.pages.filter(p => !idSet.has(p.id)),
+    archivedPages: s.archivedPages.filter(p => !idSet.has(p.id)),
+    currentPageId: idSet.has(s.currentPageId || '') ? null : s.currentPageId,
   }));
 
   // Operations for all deleted pages
   const ops = idsToDelete.map(id => createOp(EntityType.PAGE, id, OpType.DELETE, null, null));
-  const inverseOps = pagesBackup.map(p => createOp(EntityType.PAGE, p.id, OpType.CREATE, p, null));
+  const inverseOps = [
+    ...pagesBackup.map(p => createOp(EntityType.PAGE, p.id, OpType.CREATE, p, null)),
+    ...Array.from(blocksById.values()).map(b => createOp(EntityType.BLOCK, b.id, OpType.CREATE, b, null)),
+  ];
 
   return { ops, inverseOps, returnValue: { ids: idsToDelete, pages: pagesBackup } };
 });

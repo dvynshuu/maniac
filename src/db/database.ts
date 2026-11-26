@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import { useSecurityStore } from '../stores/securityStore';
+import { SecurityService } from '../utils/securityService';
 import type { Block, Page, DatabaseRow, DatabaseCell, Tracker, TrackerEntry } from '../types';
 
 export interface RelationEdge {
@@ -166,7 +167,7 @@ db.version(9).stores({
   operations: '++seq, id, actorId, entityType, entityId, timestamp, [entityType+entityId]',
 }).upgrade(tx => {
   const now = Date.now();
-  tx.table('blocks').toCollection().modify((b: any) => {
+  return tx.table('blocks').toCollection().modify((b: any) => {
     if (!b.updatedAt) b.updatedAt = now;
     if (b.version === undefined) b.version = 1;
   });
@@ -217,14 +218,15 @@ export const extractWords = (content: any): string[] => {
 
 db.blocks.hook('creating', (primKey, obj: any) => {
   const key = useSecurityStore.getState().derivedKey;
-  if (!key && obj.content) {
+  if (!key && !obj._isEncrypted && obj.content && !SecurityService.isEncrypted(obj.content)) {
     obj.words = extractWords(obj.content);
   }
 });
 
 db.blocks.hook('updating', (mods: any, primKey, obj: any) => {
   const key = useSecurityStore.getState().derivedKey;
-  if (!key && mods.content !== undefined) {
+  const isEncrypted = !!(mods._isEncrypted || obj?._isEncrypted || SecurityService.isEncrypted(mods.content));
+  if (!key && !isEncrypted && mods.content !== undefined) {
     mods.words = extractWords(mods.content);
   }
 });

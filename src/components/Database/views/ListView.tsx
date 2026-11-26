@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import EmojiIcon from '../../Common/EmojiIcon';
 import { PROPERTY_TYPES } from '../../../utils/constants';
+import { DEFAULT_STATUS_OPTIONS } from '../StatusDropdown';
 
 interface ListViewProps {
   schema: any[];
@@ -113,30 +114,44 @@ export default function ListView({
               {/* Right: Property Badges & Actions */}
               <div className="db-list-row-right">
                 {/* Status Badge */}
-                {statusVal && (
-                  <span className="db-list-status-pill">
-                    <span className="status-dot" />
-                    <span className="status-text">{String(statusVal)}</span>
-                  </span>
-                )}
+                {statusVal && (() => {
+                  const statusOpts = statusProp?.config?.options?.length > 0 ? statusProp.config.options : DEFAULT_STATUS_OPTIONS;
+                  const matched = statusOpts.find((o: any) => String(o.id) === String(statusVal) || String(o.value) === String(statusVal) || String(o.name) === String(statusVal));
+                  const statusLabel = matched ? (matched.label || matched.name || matched.value || matched.id) : String(statusVal);
+                  return (
+                    <span className="db-list-status-pill">
+                      <span className="status-dot" />
+                      <span className="status-text">{statusLabel}</span>
+                    </span>
+                  );
+                })()}
 
                 {/* Tags / Select badges */}
                 {selectProps.map(sp => {
                   const val = row.values[sp.id];
                   if (!val) return null;
                   const tags = Array.isArray(val) ? val : [val];
-                  return tags.map((t, i) => (
-                    <span key={i} className="db-list-tag-pill">
-                      {String(t)}
-                    </span>
-                  ));
+                  const opts = sp.config?.options || [];
+                  return tags.map((t, i) => {
+                    const matched = opts.find((o: any) => String(o.id) === String(t) || String(o.value) === String(t) || String(o.name) === String(t));
+                    const label = matched ? (matched.label || matched.name || matched.value || matched.id) : String(t);
+                    return (
+                      <span key={`${sp.id}-${i}`} className="db-list-tag-pill">
+                        {label}
+                      </span>
+                    );
+                  });
                 })}
 
                 {/* Date Badge */}
                 {dateVal && (
                   <span className="db-list-date-pill">
                     <Calendar size={11} />
-                    <span>{String(dateVal)}</span>
+                    <span>
+                      {typeof dateVal === 'object' && dateVal !== null && dateVal.start
+                        ? (dateVal.end ? `${dateVal.start} → ${dateVal.end}` : String(dateVal.start))
+                        : String(dateVal)}
+                    </span>
                   </span>
                 )}
 

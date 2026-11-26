@@ -9,6 +9,7 @@ export default function AddPropertyPopover({ blockId, position, onClose }) {
   const [type, setType] = useState<string>(PROPERTY_TYPES.TEXT);
   const popoverRef = useRef(null);
   const [coords, setCoords] = useState({ top: position.top, left: position.left });
+  const [isPositioned, setIsPositioned] = useState(false);
   const addProperty = useDatabaseStore(s => s.addProperty);
 
   useLayoutEffect(() => {
@@ -37,6 +38,7 @@ export default function AddPropertyPopover({ blockId, position, onClose }) {
       }
 
       setCoords({ top: newTop, left: newLeft });
+      setIsPositioned(true);
     }
   }, [position]);
 
@@ -63,7 +65,7 @@ export default function AddPropertyPopover({ blockId, position, onClose }) {
       style={{ 
         top: coords.top, 
         left: coords.left,
-        visibility: coords.top === position.top && coords.left === position.left ? 'hidden' : 'visible' 
+        visibility: isPositioned ? 'visible' : 'hidden' 
       }}
     >
       <div className="db-popover-header">

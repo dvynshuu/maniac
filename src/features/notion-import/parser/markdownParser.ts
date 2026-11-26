@@ -8,6 +8,7 @@
 
 import { generateBlockId } from '../normalization/idGenerator.js';
 import { generateLexicalOrder } from '../../../utils/helpers.js';
+import { extractWords } from '../../../db/database.js';
 import { applyFidelityLayer } from '../../../utils/notionFidelityLayer';
 import { extractNotionUUID, decodeHtmlEntities } from '../normalization/pathNormalizer.js';
 
@@ -317,7 +318,7 @@ export function parseMarkdownToBlocks(
       }
 
       const parentId = getParentId(currentIndent);
-      const emojiMatch = quoteText.match(/^([\p{Emoji}\u200d]+)\s*(.*)/su);
+      const emojiMatch = quoteText.match(/^(\p{Extended_Pictographic}(?:[\u200d\uFE0F]\p{Extended_Pictographic}|\uFE0F)*)\s*(.*)/su);
       if (emojiMatch && emojiMatch[1] && emojiMatch[2]) {
         const bId = generateBlockId(pageId, blockIndex++, 'callout');
         rawBlocks.push({
@@ -421,7 +422,7 @@ export function parseMarkdownToBlocks(
       updatedLogical: 1,
       createdAt: now,
       updatedAt: now,
-      words: b.content ? b.content.trim().split(/\s+/).length : 0,
+      words: b.content ? extractWords(b.content) : [],
     };
     if (b._imageSrc) {
       base._imageSrc = b._imageSrc;

@@ -18,6 +18,9 @@ import ChartView from './views/ChartView';
 import { useFilteredDatabaseRows } from '../../core/queryEngine';
 import { createId } from '../../utils/helpers';
 import { PROPERTY_TYPES } from '../../utils/constants';
+import { db } from '../../db/database';
+import { SecurityService } from '../../utils/securityService';
+import { useSecurityStore } from '../../stores/securityStore';
 import { useEditorEngine } from '../../hooks/useEditorEngine';
 import PageEditor from '../Editor/PageEditor';
 import '../../styles/databaseViews.css';
@@ -107,12 +110,49 @@ export default function DatabaseBlock({ block }) {
 
   const hasSchema = !!block.properties?.schema;
   const hasRows = !!block.properties?.rows;
+  const justAddedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (block.properties?.view !== undefined) setActiveView(block.properties.view || 'table');
+  }, [block.properties?.view]);
+
+  useEffect(() => {
+    if (block.properties?.filters !== undefined) setFilters(block.properties.filters || []);
+  }, [block.properties?.filters]);
+
+  useEffect(() => {
+    if (block.properties?.sorts !== undefined) setSorts(block.properties.sorts || []);
+  }, [block.properties?.sorts]);
+
+  useEffect(() => {
+    return () => {
+      if (justAddedTimerRef.current) clearTimeout(justAddedTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isLinked) {
       initializeDatabase(block.id, block.properties?.schema || [], block.properties?.rows || []);
     } else if (targetDbId && !dbData) {
-      initializeDatabase(targetDbId, [], []);
+      const memSource = useBlockStore.getState().getBlock(targetDbId);
+      if (memSource?.properties?.schema) {
+        initializeDatabase(targetDbId, memSource.properties.schema, memSource.properties.rows || []);
+      } else {
+        db.blocks.get(targetDbId).then(async (src) => {
+          if (!src) return;
+          let props: any = src.properties;
+          const key = useSecurityStore.getState().derivedKey;
+          if (src._isEncrypted && key && typeof props === 'string' && SecurityService.isEncrypted(props)) {
+            try {
+              const dec = await SecurityService.decrypt(props, key);
+              props = dec ? JSON.parse(dec) : {};
+            } catch { props = {}; }
+          } else if (typeof props === 'string') {
+            try { props = JSON.parse(props); } catch { props = {}; }
+          }
+          initializeDatabase(targetDbId, props?.schema || [], props?.rows || []);
+        }).catch(() => {});
+      }
     }
   }, [block.id, targetDbId, isLinked, hasSchema, hasRows, initializeDatabase, dbData]);
 
@@ -200,7 +240,8 @@ export default function DatabaseBlock({ block }) {
         if (schema.length > 0 && activeView === 'table') {
           handleCellInteraction('edit', newRow.id, schema[0].id);
         }
-        setTimeout(() => setJustAddedRowId(null), 5000); 
+        if (justAddedTimerRef.current) clearTimeout(justAddedTimerRef.current);
+        justAddedTimerRef.current = setTimeout(() => setJustAddedRowId(null), 5000); 
       }
     } catch (err) {
       console.error('Failed to add row:', err);
@@ -281,11 +322,13 @@ export default function DatabaseBlock({ block }) {
   }, []);
 
   // --- Resize Logic ---
-  const [tempWidths, setTempWidths] = useState({});
+  const [tempWidths, setTempWidths] = useState<Record<string, number>>({});
+  const tempWidthsRef = useRef<Record<string, number>>({});
 
   const handleResizeStart = useCallback((e, propertyId) => {
     e.preventDefault();
     const prop = schema.find(p => p.id === propertyId);
+    if (!prop) return;
     setResizingCol(propertyId);
     resizerRef.current = {
       startX: e.clientX,
@@ -294,30 +337,30 @@ export default function DatabaseBlock({ block }) {
   }, [schema]);
 
   useEffect(() => {
+    if (!resizingCol) return;
+
     const onMouseMove = (e) => {
-      if (!resizingCol) return;
       const delta = e.clientX - resizerRef.current.startX;
       const newWidth = Math.max(50, resizerRef.current.startSize + delta);
+      tempWidthsRef.current = { ...tempWidthsRef.current, [resizingCol]: newWidth };
       setTempWidths(prev => ({ ...prev, [resizingCol]: newWidth }));
     };
 
-    const onMouseUp = (e) => {
-      if (!resizingCol) return;
-      const finalWidth = tempWidths[resizingCol] || resizerRef.current.startSize;
+    const onMouseUp = () => {
+      const finalWidth = tempWidthsRef.current[resizingCol] || resizerRef.current.startSize;
       updateProperty(targetDbId, resizingCol, { width: finalWidth });
+      tempWidthsRef.current = {};
       setResizingCol(null);
       setTempWidths({});
     };
 
-    if (resizingCol) {
-      window.addEventListener('mousemove', onMouseMove);
-      window.addEventListener('mouseup', onMouseUp);
-    }
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
     return () => {
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
     };
-  }, [resizingCol, targetDbId, updateProperty, tempWidths]);
+  }, [resizingCol, targetDbId, updateProperty]);
 
   const tableWidth = useMemo(() => {
     return schema.reduce((sum, p) => sum + (tempWidths[p.id] || p.width || 200), 0) + 48 + 32;

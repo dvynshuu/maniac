@@ -7,14 +7,14 @@ import { Search, FileText, Plus, Star, Type } from 'lucide-react';
 import { useSecurityStore } from '../../stores/securityStore';
 import DOMPurify from 'dompurify';
 
-export default function CommandPalette({ onClose }) {
+export default function CommandPalette({ onClose }: { onClose: () => void }) {
     const pages = usePageStore(s => s.pages);
     const addPage = usePageStore(s => s.addPage);
     const setCurrentPage = usePageStore(s => s.setCurrentPage);
     const [query, setQuery] = useState('');
     const [selectedIndex, setSelectedIndex] = useState(0);
-    const [blockResults, setBlockResults] = useState([]);
-    const inputRef = useRef(null);
+    const [blockResults, setBlockResults] = useState<any[]>([]);
+    const inputRef = useRef<HTMLInputElement>(null);
     const navigate = useNavigate();
     const isEncrypted = useSecurityStore(s => !!s.derivedKey);
 
@@ -27,7 +27,7 @@ export default function CommandPalette({ onClose }) {
     // Page results
     const pageResults = useMemo(() => 
         pages
-            .filter(p => !p.isArchived && (p.title || 'Untitled').toLowerCase().includes(lowerQuery))
+            .filter(p => !p.isArchived && !p.isDatabaseRow && (p.title || 'Untitled').toLowerCase().includes(lowerQuery))
             .map(p => ({ ...p, resultType: 'page' }))
             .slice(0, 6),
         [pages, lowerQuery]
@@ -40,6 +40,7 @@ export default function CommandPalette({ onClose }) {
             setBlockResults([]);
             return;
         }
+        let cancelled = false;
         const timer = setTimeout(async () => {
             try {
                 const queryWords = lowerQuery.split(/[\s\W]+/).filter(w => w.length > 1);
@@ -73,24 +74,35 @@ export default function CommandPalette({ onClose }) {
                     }
                     matches = uniqueMatches.slice(0, 5);
                 }
+                if (cancelled) return;
 
                 // Enrich with page info and decrypt snippet if needed
                 const { derivedKey } = useSecurityStore.getState();
                 const { SecurityService } = await import('../../utils/securityService');
+                const storePages = usePageStore.getState().pages;
 
                 const enriched = await Promise.all(matches.map(async (b) => {
-                    const page = await db.pages.get(b.pageId);
+                    const storePage = storePages.find(p => p.id === b.pageId);
+                    const page = storePage || (await db.pages.get(b.pageId));
+                    let pageTitle = page?.title || 'Untitled';
+                    if (!storePage && page?._isEncrypted && derivedKey && typeof page.title === 'string' && SecurityService.isEncrypted(page.title)) {
+                        try {
+                            pageTitle = (await SecurityService.decrypt(page.title, derivedKey)) ?? '🔒 Encrypted Page';
+                        } catch {
+                            pageTitle = '🔒 Encrypted Page';
+                        }
+                    }
                     
                     let plainText = b.content || '';
                     if (isEncrypted && b._isEncrypted && derivedKey) {
                         try {
-                            plainText = await SecurityService.decrypt(b.content, derivedKey);
+                            plainText = (await SecurityService.decrypt(b.content, derivedKey)) ?? '🔒 Decryption Failed';
                         } catch {
                             plainText = '🔒 Encrypted Content';
                         }
                     }
                     
-                    plainText = DOMPurify.sanitize(plainText, { ALLOWED_TAGS: [] });
+                    plainText = DOMPurify.sanitize(plainText || '', { ALLOWED_TAGS: [] });
                     const idx = plainText.toLowerCase().indexOf(lowerQuery);
                     const start = Math.max(0, idx - 30);
                     // if idx is -1 (due to stemming or exact hmac match vs substring), we just show start
@@ -100,20 +112,27 @@ export default function CommandPalette({ onClose }) {
                     return {
                         id: b.id,
                         pageId: b.pageId,
-                        pageTitle: page?.title || 'Untitled',
+                        pageTitle,
                         pageIcon: page?.icon || '📄',
                         blockType: b.type,
                         snippet,
                         resultType: 'block',
                     };
                 }));
-                setBlockResults(enriched);
+                if (!cancelled) {
+                    setBlockResults(enriched);
+                }
             } catch (e) {
                 console.error("Search failed:", e);
-                setBlockResults([]);
+                if (!cancelled) {
+                    setBlockResults([]);
+                }
             }
         }, 200);
-        return () => clearTimeout(timer);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
     }, [query, lowerQuery, isEncrypted]);
         
     const cmds = [
@@ -155,10 +174,12 @@ export default function CommandPalette({ onClose }) {
     const handleKeyDown = (e) => {
         if (e.key === 'ArrowDown') {
             e.preventDefault();
-            setSelectedIndex(prev => (prev + 1) % (results.length || 1));
+            if (results.length === 0) return;
+            setSelectedIndex(prev => (prev + 1) % results.length);
         } else if (e.key === 'ArrowUp') {
             e.preventDefault();
-            setSelectedIndex(prev => (prev - 1 + results.length) % (results.length || 1));
+            if (results.length === 0) return;
+            setSelectedIndex(prev => (prev - 1 + results.length) % results.length);
         } else if (e.key === 'Enter') {
             e.preventDefault();
             if (results[selectedIndex]) {

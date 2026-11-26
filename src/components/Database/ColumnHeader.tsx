@@ -16,7 +16,7 @@ export default function ColumnHeader({
   const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
 
   const meta = PROPERTY_TYPE_META[property.type];
-  const Icon = resolveDynamicIcon(meta.icon, Type);
+  const Icon = resolveDynamicIcon(meta?.icon, Type);
 
   const handleOpenMenu = (e) => {
     e.stopPropagation();

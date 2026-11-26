@@ -5,6 +5,7 @@
 
 import React from 'react';
 import { createAnnotations, createRichTextSpan } from './blockSchema';
+import { sanitizeUrl } from './sanitizer';
 import { RichTextSpan, RichTextAnnotation } from '../types/block';
 
 // ─── HTML → RichTextSpan[] ───────────────────────────────────────
@@ -54,6 +55,42 @@ export function parseHtmlToRichText(html: string | null | undefined): RichTextSp
   return mergeAdjacentSpans(spans);
 }
 
+const VOID_HTML_TAGS = new Set(['br', 'hr', 'img', 'input', 'meta', 'link', 'area', 'base', 'col', 'embed', 'param', 'source', 'track', 'wbr']);
+
+function decodeEntities(text: string): string {
+  if (!text.includes('&')) return text;
+  return text
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'");
+}
+
+function findMatchingCloseTag(html: string, tag: string, startAfterOpen: number): number {
+  const openRe = new RegExp(`<${tag}\\b[^>]*>`, 'gi');
+  const closeRe = new RegExp(`</${tag}\\s*>`, 'gi');
+  let depth = 1;
+  let pos = startAfterOpen;
+  while (pos < html.length) {
+    openRe.lastIndex = pos;
+    closeRe.lastIndex = pos;
+    const nextOpen = openRe.exec(html);
+    const nextClose = closeRe.exec(html);
+    if (!nextClose) return -1;
+    if (nextOpen && nextOpen.index < nextClose.index) {
+      depth++;
+      pos = nextOpen.index + nextOpen[0].length;
+    } else {
+      depth--;
+      if (depth === 0) return nextClose.index;
+      pos = nextClose.index + nextClose[0].length;
+    }
+  }
+  return -1;
+}
+
 /**
  * Lightweight tokenizing HTML fallback for Node.js test runner and headless environments.
  */
@@ -70,8 +107,9 @@ function parseHtmlFallback(html: string): RichTextSpan[] {
     const [, isClose, tagName, attrs, textContent] = match;
 
     if (textContent) {
-      if (textContent.length > 0) {
-        spans.push(createRichTextSpan(textContent, { ...currentAnnotations }, currentHref));
+      const decoded = decodeEntities(textContent);
+      if (decoded.length > 0) {
+        spans.push(createRichTextSpan(decoded, { ...currentAnnotations }, currentHref));
       }
       continue;
     }
@@ -94,15 +132,39 @@ function parseHtmlFallback(html: string): RichTextSpan[] {
       continue;
     }
 
+    // Opening tag: Check for Backlink
+    if (attrs && (attrs.includes('data-backlink') || attrs.includes('backlink-chip'))) {
+      const pageIdMatch = attrs.match(/data-page-id=["']([^"']+)["']/);
+      const pageId = pageIdMatch ? pageIdMatch[1] : '';
+      const closeTagIdx = findMatchingCloseTag(html, tag, match.index + match[0].length);
+      const innerHtml = closeTagIdx !== -1 ? html.substring(match.index + match[0].length, closeTagIdx) : '';
+      const titleMatch = attrs.match(/data-title=["']([^"']+)["']/) || innerHtml.match(/mention-label["']>([^<]+)<\//);
+      const iconMatch = attrs.match(/data-icon=["']([^"']+)["']/) || innerHtml.match(/mention-icon["']>([^<]+)<\//);
+      const title = decodeEntities(titleMatch ? titleMatch[1] : innerHtml.replace(/<[^>]+>/g, '').trim() || 'Untitled');
+      const icon = iconMatch ? iconMatch[1] : '📄';
+
+      spans.push({
+        text: title,
+        annotations: { ...currentAnnotations },
+        href: `/app/page/${pageId}`,
+        mention: { pageId, title, icon }
+      });
+
+      if (closeTagIdx !== -1) {
+        tagRegex.lastIndex = closeTagIdx + `</${tag}>`.length;
+      }
+      continue;
+    }
+
     // Opening tag: Check for Mention
     if (attrs && (attrs.includes('data-mention') || attrs.includes('page-mention') || attrs.includes('mention-chip'))) {
       const pageIdMatch = attrs.match(/data-page-id=["']([^"']+)["']/) || attrs.match(/href=["'][^"']*\/page\/([^"']+)["']/);
       const pageId = pageIdMatch ? pageIdMatch[1] : '';
-      const closeTagIdx = html.indexOf(`</${tag}>`, match.index);
+      const closeTagIdx = findMatchingCloseTag(html, tag, match.index + match[0].length);
       const innerHtml = closeTagIdx !== -1 ? html.substring(match.index + match[0].length, closeTagIdx) : '';
-      const iconMatch = innerHtml.match(/mention-icon["']>([^<]+)<\//) || innerHtml.match(/data-icon=["']([^"']+)["']/);
-      const titleMatch = innerHtml.match(/mention-label["']>([^<]+)<\//) || innerHtml.match(/data-title=["']([^"']+)["']/);
-      const title = titleMatch ? titleMatch[1] : innerHtml.replace(/<[^>]+>/g, '').trim() || 'Untitled';
+      const iconMatch = attrs.match(/data-icon=["']([^"']+)["']/) || innerHtml.match(/mention-icon["']>([^<]+)<\//) || innerHtml.match(/data-icon=["']([^"']+)["']/);
+      const titleMatch = attrs.match(/data-title=["']([^"']+)["']/) || innerHtml.match(/mention-label["']>([^<]+)<\//) || innerHtml.match(/data-title=["']([^"']+)["']/);
+      const title = decodeEntities(titleMatch ? titleMatch[1] : innerHtml.replace(/<[^>]+>/g, '').trim() || 'Untitled');
       const icon = iconMatch ? iconMatch[1] : '📄';
 
       spans.push({
@@ -127,7 +189,7 @@ function parseHtmlFallback(html: string): RichTextSpan[] {
 
       const blockId = blockIdMatch ? blockIdMatch[1] : '';
       const pageId = pageIdMatch ? pageIdMatch[1] : '';
-      const text = textMatch ? textMatch[1] : 'Transcluded block';
+      const text = decodeEntities(textMatch ? textMatch[1] : 'Transcluded block');
       const blockType = blockTypeMatch ? blockTypeMatch[1] : 'text';
 
       spans.push({
@@ -137,7 +199,7 @@ function parseHtmlFallback(html: string): RichTextSpan[] {
         transclusion: { blockId, pageId, text, blockType }
       });
 
-      const closeTagIdx = html.indexOf(`</${tag}>`, match.index);
+      const closeTagIdx = findMatchingCloseTag(html, tag, match.index + match[0].length);
       if (closeTagIdx !== -1) {
         tagRegex.lastIndex = closeTagIdx + `</${tag}>`.length;
       }
@@ -145,14 +207,14 @@ function parseHtmlFallback(html: string): RichTextSpan[] {
     }
 
     // Opening tag: Check for Database Chip
-    if (attrs && (attrs.includes('data-db-id') || attrs.includes('db-chip'))) {
-      const databaseIdMatch = attrs.match(/data-db-id=["']([^"']+)["']/);
+    if (attrs && (attrs.includes('data-db-chip') || attrs.includes('data-db-id') || attrs.includes('db-chip'))) {
+      const databaseIdMatch = attrs.match(/data-db-id=["']([^"']+)["']/) || attrs.match(/data-block-id=["']([^"']+)["']/);
       const pageIdMatch = attrs.match(/data-page-id=["']([^"']+)["']/);
-      const labelMatch = attrs.match(/data-label=["']([^"']+)["']/);
+      const labelMatch = attrs.match(/data-label=["']([^"']+)["']/) || attrs.match(/data-title=["']([^"']+)["']/);
 
       const databaseId = databaseIdMatch ? databaseIdMatch[1] : '';
       const pageId = pageIdMatch ? pageIdMatch[1] : '';
-      const label = labelMatch ? labelMatch[1] : 'Database';
+      const label = decodeEntities(labelMatch ? labelMatch[1] : 'Database');
 
       spans.push({
         text: label,
@@ -161,10 +223,14 @@ function parseHtmlFallback(html: string): RichTextSpan[] {
         databaseChip: { databaseId, pageId, label }
       });
 
-      const closeTagIdx = html.indexOf(`</${tag}>`, match.index);
+      const closeTagIdx = findMatchingCloseTag(html, tag, match.index + match[0].length);
       if (closeTagIdx !== -1) {
         tagRegex.lastIndex = closeTagIdx + `</${tag}>`.length;
       }
+      continue;
+    }
+
+    if (VOID_HTML_TAGS.has(tag) || (attrs && attrs.trim().endsWith('/'))) {
       continue;
     }
 
@@ -217,8 +283,14 @@ function walkNode(node: Node, annotations: RichTextAnnotation, href: string | nu
     return;
   }
 
-  // Handle Mentions (@page)
-  if (element.hasAttribute('data-mention') || element.classList.contains('mention-chip') || element.classList.contains('page-mention')) {
+  // Handle Mentions (@page) and Backlinks
+  if (
+    element.hasAttribute('data-mention') ||
+    element.hasAttribute('data-backlink') ||
+    element.classList.contains('mention-chip') ||
+    element.classList.contains('page-mention') ||
+    element.classList.contains('backlink-chip')
+  ) {
     const pageId = element.getAttribute('data-page-id') || element.getAttribute('href')?.replace(/^.*\/page\//, '') || '';
     const title = element.getAttribute('data-title') || element.querySelector('.mention-label')?.textContent || element.textContent || 'Untitled';
     const icon = element.getAttribute('data-icon') || element.querySelector('.mention-icon')?.textContent || '📄';
@@ -247,10 +319,10 @@ function walkNode(node: Node, annotations: RichTextAnnotation, href: string | nu
   }
 
   // Handle Database Chips
-  if (element.hasAttribute('data-db-id') || element.classList.contains('db-chip')) {
-    const databaseId = element.getAttribute('data-db-id') || '';
+  if (element.hasAttribute('data-db-chip') || element.hasAttribute('data-db-id') || element.classList.contains('db-chip')) {
+    const databaseId = element.getAttribute('data-db-id') || element.getAttribute('data-block-id') || '';
     const pageId = element.getAttribute('data-page-id') || '';
-    const label = element.getAttribute('data-label') || element.textContent || '';
+    const label = element.getAttribute('data-label') || element.getAttribute('data-title') || element.textContent || '';
     spans.push({
       text: label,
       annotations: { ...annotations },
@@ -494,7 +566,7 @@ export function renderRichTextToVDOM(spans: RichTextSpan[]): React.ReactNode {
         {
           key: index,
           className: 'page-mention mention-chip',
-          href: span.href || `/app/page/${span.mention.pageId}`,
+          href: sanitizeUrl(span.href || `/app/page/${span.mention.pageId}`),
           'data-page-id': span.mention.pageId,
           contentEditable: false,
         },
@@ -579,10 +651,11 @@ export function renderRichTextToVDOM(spans: RichTextSpan[]): React.ReactNode {
     }
 
     if (href) {
+      const safeHref = sanitizeUrl(href);
       node = React.createElement(
         'a',
         {
-          href,
+          href: safeHref,
           className: 'editor-link',
           target: '_blank',
           rel: 'noopener noreferrer',

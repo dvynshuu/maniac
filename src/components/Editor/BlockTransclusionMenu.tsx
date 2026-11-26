@@ -57,7 +57,7 @@ export default function BlockTransclusionMenu({
     } catch (e) {
       console.warn('[BlockTransclusionMenu] Positioning failed:', e);
     }
-  }, [editor]);
+  }, [editor, query]);
 
   // Search across blocks
   const items = useMemo(() => {
@@ -97,15 +97,19 @@ export default function BlockTransclusionMenu({
   // Keyboard navigation
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (items.length === 0) {
+        if (e.key === 'Escape') onClose();
+        return;
+      }
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSelectedIndex(prev => (prev + 1) % Math.max(1, items.length));
+        setSelectedIndex(prev => (prev + 1) % items.length);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSelectedIndex(prev => (prev - 1 + items.length) % Math.max(1, items.length));
+        setSelectedIndex(prev => (prev - 1 + items.length) % items.length);
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        if (items.length > 0 && items[selectedIndex]) {
+        if (items[selectedIndex]) {
           const item = items[selectedIndex];
           onSelect(item.block, item.snippet);
         }
@@ -121,7 +125,8 @@ export default function BlockTransclusionMenu({
   // Scroll into view
   useEffect(() => {
     if (menuRef.current) {
-      const selectedEl = menuRef.current.children[selectedIndex + 1] as HTMLElement;
+      const itemEls = menuRef.current.querySelectorAll('.transclusion-menu-item');
+      const selectedEl = itemEls[selectedIndex] as HTMLElement | undefined;
       if (selectedEl) {
         selectedEl.scrollIntoView({ block: 'nearest' });
       }
@@ -192,7 +197,7 @@ export default function BlockTransclusionMenu({
             return (
               <div
                 key={item.block.id}
-                className={`flex flex-col gap-0.5 px-3 py-1.5 rounded cursor-pointer transition-colors ${
+                className={`transclusion-menu-item flex flex-col gap-0.5 px-3 py-1.5 rounded cursor-pointer transition-colors ${
                   isSelected 
                     ? 'bg-[var(--color-surface-3)] text-[var(--color-fg)]' 
                     : 'hover:bg-[var(--color-surface-2)] text-[var(--color-fg-secondary)]'

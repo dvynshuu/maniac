@@ -33,7 +33,8 @@ function versionedServiceWorkerPlugin(): Plugin {
         const filteredCodeAssets = assetFiles.filter(f => {
           const isCode = f.endsWith('.js') || f.endsWith('.css');
           const isIcon = /(icon-|android-chrome|apple-touch|mstile|og-image)/i.test(f);
-          return isCode && !isIcon;
+          const isHeavyOptionalChunk = /(vendor-mermaid|vendor-katex|vendor-graph|vendor-zip|vendor-prism)/i.test(f);
+          return isCode && !isIcon && !isHeavyOptionalChunk;
         });
 
         const precacheAssets = [
@@ -64,42 +65,48 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules')) {
-            if (id.includes('react/') || id.includes('react-dom/') || id.includes('react-router-dom/')) {
+          const normId = id.replace(/\\/g, '/');
+          if (normId.includes('/node_modules/')) {
+            if (
+              normId.includes('/node_modules/react/') ||
+              normId.includes('/node_modules/react-dom/') ||
+              normId.includes('/node_modules/react-router-dom/') ||
+              normId.includes('/node_modules/react-router/')
+            ) {
               return 'vendor-react';
             }
-            if (id.includes('@tiptap') || id.includes('prosemirror')) {
+            if (normId.includes('/node_modules/@tiptap/') || normId.includes('/node_modules/prosemirror-')) {
               return 'vendor-editor';
             }
-            if (id.includes('@dnd-kit')) {
+            if (normId.includes('/node_modules/@dnd-kit/')) {
               return 'vendor-dnd';
             }
-            if (id.includes('dexie')) {
+            if (normId.includes('/node_modules/dexie/')) {
               return 'vendor-db';
             }
-            if (id.includes('katex')) {
+            if (normId.includes('/node_modules/katex/')) {
               return 'vendor-katex';
             }
-            if (id.includes('mermaid') || id.includes('elkjs') || id.includes('dagre')) {
+            if (normId.includes('/node_modules/mermaid/') || normId.includes('/node_modules/elkjs/') || normId.includes('/node_modules/dagre/') || normId.includes('/node_modules/@mermaid-js/')) {
               return 'vendor-mermaid';
             }
-            if (id.includes('cytoscape') || id.includes('react-force-graph-2d') || id.includes('d3')) {
+            if (normId.includes('/node_modules/cytoscape/') || normId.includes('/node_modules/react-force-graph-2d/') || normId.includes('/node_modules/d3-') || normId.includes('/node_modules/d3/')) {
               return 'vendor-graph';
             }
-            if (id.includes('prismjs')) {
+            if (normId.includes('/node_modules/prismjs/')) {
               return 'vendor-prism';
             }
-            if (id.includes('jszip')) {
+            if (normId.includes('/node_modules/jszip/')) {
               return 'vendor-zip';
             }
-            if (id.includes('yjs')) {
+            if (normId.includes('/node_modules/yjs/')) {
               return 'vendor-crdt';
             }
-            if (id.includes('@vercel/analytics') || id.includes('@vercel/speed-insights')) {
+            if (normId.includes('/node_modules/@vercel/analytics/') || normId.includes('/node_modules/@vercel/speed-insights/')) {
               return 'vendor-telemetry';
             }
           }
-          if (id.includes('templatesData')) {
+          if (normId.includes('templatesData')) {
             return 'templatesData';
           }
         }

@@ -10,6 +10,7 @@ export interface PageStore {
   pages: Page[];
   archivedPages: Page[];
   currentPageId: string | null;
+  lastLoadId: number;
 
   loadPages: () => Promise<void>;
   setCurrentPage: (pageId: string | null) => void;
@@ -31,11 +32,16 @@ export const usePageStore = create<PageStore>((set, get) => ({
   pages: [],
   archivedPages: [],
   currentPageId: null,
+  lastLoadId: 0,
 
   // Full load — only on app init & page navigation
   loadPages: async () => {
+    const loadId = (get().lastLoadId || 0) + 1;
+    set({ lastLoadId: loadId });
+
     const key = useSecurityStore.getState().derivedKey;
     const allPagesRaw = await db.pages.toArray();
+    if (get().lastLoadId !== loadId) return;
 
     const unescapeTitle = (title: string | undefined | null) => {
       if (!title || typeof title !== 'string') return title;
@@ -80,7 +86,7 @@ export const usePageStore = create<PageStore>((set, get) => ({
         if (p._isEncrypted && p.title) {
           try {
              const decrypted = await SecurityService.decrypt(p.title, k);
-             return { ...p, title: decrypted || '🔒 Decryption Failed' };
+             return { ...p, title: decrypted ?? '🔒 Decryption Failed' };
           } catch {
              return { ...p, title: '🔒 Decryption Failed' };
           }
@@ -95,6 +101,7 @@ export const usePageStore = create<PageStore>((set, get) => ({
       };
 
       const allPages = await batchDecrypt(validPagesRaw, key, decryptFn, 50, onProgress);
+      if (get().lastLoadId !== loadId) return;
       
       set({
         pages: allPages.filter(p => p.id && p.id !== 'undefined' && !p.isArchived).map(p => ({ ...p, title: unescapeTitle(p.title) || '' })),
@@ -270,6 +277,9 @@ export const usePageStore = create<PageStore>((set, get) => ({
     const page = get().pages.find(p => p.id === id);
     if (!page) return null;
 
+    const { createId } = await import('../core/ids/identity');
+    const key = useSecurityStore.getState().derivedKey;
+
     const newPage = await dispatch({
       type: 'page/create',
       payload: {
@@ -283,18 +293,70 @@ export const usePageStore = create<PageStore>((set, get) => ({
     if (newPage) {
       const blocks = await db.blocks.where('pageId').equals(id).toArray();
       blocks.sort((a, b) => compareSortOrder(a.sortOrder, b.sortOrder));
+
+      // Decrypt blocks if stored encrypted and map old IDs -> new IDs before creation
+      const oldToNewId = new Map<string, string>();
+      const prepared: Array<{ oldParentId: string | null; newId: string; type: any; content: string; properties: Record<string, any> }> = [];
       for (const b of blocks) {
-        await dispatch({
-          type: 'block/create',
-          payload: {
-            pageId: newPage.id,
-            type: b.type,
-            content: b.content,
-            properties: { ...(b.properties || {}) },
-            parentId: b.parentId,
+        const newId = createId();
+        oldToNewId.set(b.id, newId);
+
+        let content = typeof b.content === 'string' ? b.content : '';
+        let props: Record<string, any> = {};
+        if (b._isEncrypted && key) {
+          if (SecurityService.isEncrypted(content)) {
+            try { content = (await SecurityService.decrypt(content, key)) ?? ''; } catch { content = ''; }
           }
+          if (typeof b.properties === 'string' && SecurityService.isEncrypted(b.properties)) {
+            try {
+              const dec = await SecurityService.decrypt(b.properties, key);
+              props = dec ? JSON.parse(dec) : {};
+            } catch { props = {}; }
+          } else if (b.properties && typeof b.properties === 'object' && !Array.isArray(b.properties)) {
+            props = { ...b.properties };
+          }
+        } else if (b.properties && typeof b.properties === 'object' && !Array.isArray(b.properties)) {
+          props = { ...b.properties };
+        }
+
+        prepared.push({
+          oldParentId: b.parentId || null,
+          newId,
+          type: b.type,
+          content,
+          properties: props,
         });
       }
+
+      // Emit parents before children so nested hierarchy is preserved
+      const ordered: typeof prepared = [];
+      const emitted = new Set<string>();
+      const byOldId = new Map(blocks.map((b, i) => [b.id, prepared[i]]));
+      const emitItem = (oldId: string, item: typeof prepared[0]) => {
+        if (emitted.has(oldId)) return;
+        if (item.oldParentId && byOldId.has(item.oldParentId)) {
+          emitItem(item.oldParentId, byOldId.get(item.oldParentId)!);
+        }
+        emitted.add(oldId);
+        ordered.push(item);
+      };
+      blocks.forEach((b, i) => emitItem(b.id, prepared[i]));
+
+      await transaction(async () => {
+        for (const item of ordered) {
+          await dispatch({
+            type: 'block/create',
+            payload: {
+              id: item.newId,
+              pageId: newPage.id,
+              type: item.type,
+              content: item.content,
+              properties: item.properties,
+              parentId: item.oldParentId ? (oldToNewId.get(item.oldParentId) ?? null) : null,
+            }
+          });
+        }
+      });
     }
 
     return newPage;

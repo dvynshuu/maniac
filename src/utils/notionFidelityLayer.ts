@@ -185,44 +185,18 @@ function linkToggleChildren(blocks: any[]): void {
  * within its sibling group. Stores as properties.listIndex.
  */
 function calculateNumberedIndices(blocks: any[]): void {
-  const parentGroups = new Map<string, number>(); // parentId → counter
-
-  for (const block of blocks) {
-    if (block.type !== 'numbered') {
-      continue;
-    }
-
-    const parentKey = block.parentId || '__root__';
-    const counter = parentGroups.get(parentKey) || 0;
-    block.properties.listIndex = counter + 1;
-    parentGroups.set(parentKey, counter + 1);
-  }
-
-  let lastParentKey: string | null = null;
-  let lastWasNumbered = false;
+  const counters = new Map<string, number>(); // parentKey → current index
 
   for (const block of blocks) {
     const parentKey = block.parentId || '__root__';
-
     if (block.type === 'numbered') {
-      if (!lastWasNumbered || parentKey !== lastParentKey) {
-        let idx = 1;
-        const startIdx = blocks.indexOf(block);
-        for (let i = startIdx; i < blocks.length; i++) {
-          const b = blocks[i];
-          const bParent = b.parentId || '__root__';
-          if (b.type === 'numbered' && bParent === parentKey) {
-            b.properties.listIndex = idx++;
-          } else if (b.type !== 'numbered' && bParent === parentKey) {
-            break;
-          }
-        }
-      }
-      lastWasNumbered = true;
+      const next = (counters.get(parentKey) || 0) + 1;
+      counters.set(parentKey, next);
+      if (!block.properties) block.properties = {};
+      block.properties.listIndex = next;
     } else {
-      lastWasNumbered = false;
+      counters.delete(parentKey);
     }
-    lastParentKey = parentKey;
   }
 }
 

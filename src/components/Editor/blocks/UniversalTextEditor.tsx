@@ -119,12 +119,15 @@ function ActiveBlockEditor({
   const engine = useEditorEngine(block.pageId);
   const navigate = useNavigate();
 
+  const menusOpenRef = useRef(false);
+  menusOpenRef.current = showSlashMenu || showMentionMenu || showTransclusionMenu;
+
   const editor = useBlockEditor(block, {
     placeholder,
     newBlockType,
     backspaceAction,
     onEnter: (ed: any) => {
-      if (showSlashMenu || showMentionMenu || showTransclusionMenu) return false;
+      if (menusOpenRef.current) return false;
       if (onEnter) return onEnter(ed);
       return undefined;
     },
@@ -142,40 +145,40 @@ function ActiveBlockEditor({
       const pos = selection.from;
       const textBefore = doc.textBetween(Math.max(0, pos - 50), pos, ' ', ' ');
 
-      if (textBefore.includes('/')) {
-        const lastSlashIndex = textBefore.lastIndexOf('/');
-        const query = textBefore.substring(lastSlashIndex + 1);
-        if (!query.includes(' ')) {
-          setSlashQuery(query);
-          setShowSlashMenu(true);
-          setShowMentionMenu(false);
-          setShowTransclusionMenu(false);
-          return;
-        }
+      const slashMatch = textBefore.match(/(?:^|\s)\/([^\s]*)$/);
+      if (slashMatch) {
+        setSlashQuery(slashMatch[1]);
+        setShowSlashMenu(true);
+        setShowMentionMenu(false);
+        setShowTransclusionMenu(false);
+        return;
       }
 
-      if (textBefore.includes('((')) {
-        const lastTriggerIndex = textBefore.lastIndexOf('((');
-        const query = textBefore.substring(lastTriggerIndex + 2);
-        if (!query.includes(')')) {
-          setTransclusionQuery(query);
-          setShowTransclusionMenu(true);
-          setShowSlashMenu(false);
-          setShowMentionMenu(false);
-          return;
-        }
+      const transclusionMatch = textBefore.match(/(?:^|\s)\(\(([^)]*)$/);
+      if (transclusionMatch) {
+        setTransclusionQuery(transclusionMatch[1]);
+        setShowTransclusionMenu(true);
+        setShowSlashMenu(false);
+        setShowMentionMenu(false);
+        return;
       }
 
-      if (textBefore.includes('@') || textBefore.includes('[[')) {
-        const trigger = textBefore.includes('@') ? '@' : '[[';
-        const lastTriggerIndex = textBefore.lastIndexOf(trigger);
-        const query = textBefore.substring(lastTriggerIndex + trigger.length);
-        if (!query.includes(' ')) {
-          setMentionQuery(query);
-          setShowMentionMenu(true);
-          setShowSlashMenu(false);
-          setShowTransclusionMenu(false);
-          return;
+      const atIdx = textBefore.lastIndexOf('@');
+      const bracketIdx = textBefore.lastIndexOf('[[');
+      if (atIdx !== -1 || bracketIdx !== -1) {
+        const isBracket = bracketIdx > atIdx;
+        const trigger = isBracket ? '[[' : '@';
+        const lastTriggerIndex = isBracket ? bracketIdx : atIdx;
+        const charBefore = lastTriggerIndex > 0 ? textBefore[lastTriggerIndex - 1] : '';
+        if (lastTriggerIndex === 0 || /\s/.test(charBefore)) {
+          const query = textBefore.substring(lastTriggerIndex + trigger.length);
+          if (!query.includes(' ')) {
+            setMentionQuery(query);
+            setShowMentionMenu(true);
+            setShowSlashMenu(false);
+            setShowTransclusionMenu(false);
+            return;
+          }
         }
       }
 
@@ -190,20 +193,29 @@ function ActiveBlockEditor({
     };
   }, [editor, enableMenus]);
 
+  const escapeHtml = (str: string) =>
+    String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
   const handleSelectSlashItem = useCallback((type: string, options?: any) => {
     if (!editor) return;
     const text = editor.getText();
     const lastSlashIndex = text.lastIndexOf('/');
-    const beforeSlash = text.substring(0, lastSlashIndex);
-    (editor.commands.setContent as any)(beforeSlash ? `<p>${beforeSlash}</p>` : '', false);
-    engine.updateBlock(block.id, { content: beforeSlash ? `<p>${beforeSlash}</p>` : '' });
+    const beforeSlash = lastSlashIndex >= 0 ? text.substring(0, lastSlashIndex) : text;
+    const safeBeforeHtml = beforeSlash ? `<p>${escapeHtml(beforeSlash)}</p>` : '';
+    editor.commands.setContent(safeBeforeHtml, { emitUpdate: false });
+    engine.updateBlock(block.id, { content: safeBeforeHtml });
 
     if (options && options.action === 'create_columns') {
       engine.createColumns(block.id, options.count);
       if (!beforeSlash || beforeSlash.trim() === '') {
         engine.deleteBlock(block.id);
       }
-    } else {
+    } else if (type) {
       engine.convertType(block.id, type).then((results: any) => {
         if (type === 'page' && results && results[0]?.returnValue) {
           const newPage = results[0].returnValue;
@@ -219,16 +231,22 @@ function ActiveBlockEditor({
   const handleSelectMention = useCallback((page: any) => {
     if (!editor) return;
     const text = editor.getText();
-    const trigger = text.includes('@') ? '@' : '[[';
-    const lastTriggerIndex = text.lastIndexOf(trigger);
-    const beforeTrigger = text.substring(0, lastTriggerIndex);
+    const atIdx = text.lastIndexOf('@');
+    const bracketIdx = text.lastIndexOf('[[');
+    const slashIdx = text.lastIndexOf('/');
+    const lastTriggerIndex = Math.max(atIdx, bracketIdx, slashIdx);
+    const beforeTrigger = lastTriggerIndex >= 0 ? text.substring(0, lastTriggerIndex) : text;
 
-    const mentionHtml = `<a class="page-mention" href="/app/page/${page.id}" data-page-id="${page.id}" contenteditable="false"><span class="mention-icon">${page.icon || '📄'}</span><span class="mention-label">${page.title || 'Untitled'}</span></a>`;
-    const newHtml = `<p>${beforeTrigger}${mentionHtml}&nbsp;</p>`;
+    const safePageId = escapeHtml(page.id || '');
+    const safeIcon = escapeHtml(page.icon || '📄');
+    const safeTitle = escapeHtml(page.title || 'Untitled');
+    const mentionHtml = `<span class="mention-chip" data-mention="" data-page-id="${safePageId}" data-title="${safeTitle}" data-icon="${safeIcon}" contenteditable="false">${safeIcon} ${safeTitle}</span>`;
+    const newHtml = `<p>${escapeHtml(beforeTrigger)}${mentionHtml}&nbsp;</p>`;
 
-    (editor.commands.setContent as any)(newHtml, false);
+    editor.commands.setContent(newHtml, { emitUpdate: false });
     engine.updateBlock(block.id, { content: newHtml });
     setShowMentionMenu(false);
+    setShowSlashMenu(false);
     editor.commands.focus('end');
   }, [editor, block.id, engine]);
 
@@ -236,13 +254,17 @@ function ActiveBlockEditor({
     if (!editor) return;
     const text = editor.getText();
     const lastTriggerIndex = text.lastIndexOf('((');
-    const beforeTrigger = text.substring(0, lastTriggerIndex);
+    const beforeTrigger = lastTriggerIndex >= 0 ? text.substring(0, lastTriggerIndex) : text;
 
-    const safeSnippet = snippet.length > 50 ? `${snippet.substring(0, 47)}...` : snippet;
-    const transclusionHtml = `<span class="transclusion-chip" data-transclusion="" data-block-id="${targetBlock.id}" data-page-id="${targetBlock.pageId}" data-text="${safeSnippet}" data-block-type="${targetBlock.type}" contenteditable="false" title="Transcluded from ${targetBlock.pageId}">⎘ ${safeSnippet}</span>`;
-    const newHtml = `<p>${beforeTrigger}${transclusionHtml}&nbsp;</p>`;
+    const rawSnippet = snippet.length > 50 ? `${snippet.substring(0, 47)}...` : snippet;
+    const safeSnippet = escapeHtml(rawSnippet);
+    const safeTargetId = escapeHtml(targetBlock.id || '');
+    const safeTargetPageId = escapeHtml(targetBlock.pageId || '');
+    const safeTargetType = escapeHtml(targetBlock.type || 'text');
+    const transclusionHtml = `<span class="transclusion-chip" data-transclusion="" data-block-id="${safeTargetId}" data-page-id="${safeTargetPageId}" data-text="${safeSnippet}" data-block-type="${safeTargetType}" contenteditable="false" title="Transcluded from ${safeTargetPageId}">⎘ ${safeSnippet}</span>`;
+    const newHtml = `<p>${escapeHtml(beforeTrigger)}${transclusionHtml}&nbsp;</p>`;
 
-    (editor.commands.setContent as any)(newHtml, false);
+    editor.commands.setContent(newHtml, { emitUpdate: false });
     engine.updateBlock(block.id, { content: newHtml });
     setShowTransclusionMenu(false);
     editor.commands.focus('end');
@@ -258,6 +280,7 @@ function ActiveBlockEditor({
           editor={editor}
           query={slashQuery}
           onSelect={handleSelectSlashItem}
+          onLinkPage={handleSelectMention}
           onClose={() => setShowSlashMenu(false)}
         />
       )}

@@ -98,44 +98,16 @@ export default function SlashMenu({ editor, query, onSelect, onClose, onLinkPage
     };
   }, [query]);
 
-  useEffect(() => {
-    const handleGlobalKeyDown = (e) => {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setSelectedIndex((prev) => (prev + 1) % Math.max(flatItems.length, 1));
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setSelectedIndex((prev) => (prev - 1 + Math.max(flatItems.length, 1)) % Math.max(flatItems.length, 1));
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        if (flatItems.length > 0) {
-          handleSelect(flatItems[selectedIndex]);
-        }
-      } else if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-
-    document.addEventListener('keydown', handleGlobalKeyDown, true);
-    return () => document.removeEventListener('keydown', handleGlobalKeyDown, true);
-  }, [flatItems, selectedIndex, onClose]);
-
-  useEffect(() => {
-    if (menuRef.current) {
-      const items = menuRef.current.querySelectorAll('.slash-menu-item');
-      const selectedEl = items[selectedIndex];
-      if (selectedEl) {
-        selectedEl.scrollIntoView({ block: 'nearest' });
-      }
-    }
-  }, [selectedIndex]);
-
-  const handleSelect = (item) => {
+  const handleSelect = useCallback((item) => {
+    if (!item) return;
     if (item.action === 'link_page' && onLinkPage) {
       onLinkPage({ id: item.pageId, title: item.label, icon: item.pageIcon });
     } else if (item.action === 'insert_text') {
       if (editor && item.insertText) {
-        editor.commands.insertContent(item.insertText);
+        const text = editor.getText();
+        const lastSlash = text.lastIndexOf('/');
+        const beforeSlash = lastSlash >= 0 ? text.slice(0, lastSlash) : text;
+        editor.commands.setContent(beforeSlash ? `<p>${beforeSlash}${item.insertText}</p>` : `<p>${item.insertText}</p>`, { emitUpdate: true });
       }
       onClose();
     } else if (item.action === 'create_block') {
@@ -147,7 +119,43 @@ export default function SlashMenu({ editor, query, onSelect, onClose, onLinkPage
     } else {
       onSelect(item.type);
     }
-  };
+  }, [editor, onClose, onLinkPage, onSelect]);
+
+  useEffect(() => {
+    const handleGlobalKeyDown = (e) => {
+      if (flatItems.length === 0) {
+        if (e.key === 'Escape') onClose();
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedIndex((prev) => (prev + 1) % flatItems.length);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedIndex((prev) => (prev - 1 + flatItems.length) % flatItems.length);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (flatItems[selectedIndex]) {
+          handleSelect(flatItems[selectedIndex]);
+        }
+      } else if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+
+    document.addEventListener('keydown', handleGlobalKeyDown, true);
+    return () => document.removeEventListener('keydown', handleGlobalKeyDown, true);
+  }, [flatItems, selectedIndex, onClose, handleSelect]);
+
+  useEffect(() => {
+    if (menuRef.current) {
+      const items = menuRef.current.querySelectorAll('.slash-menu-item');
+      const selectedEl = items[selectedIndex];
+      if (selectedEl) {
+        selectedEl.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }, [selectedIndex]);
 
   if (flatItems.length === 0 && !loading) return null;
 

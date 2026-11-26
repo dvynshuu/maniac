@@ -1,9 +1,11 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   BarChart2, TrendingUp, PieChart, Filter, 
   Layers, Hash, Calculator, ArrowUpRight 
 } from 'lucide-react';
 import { PROPERTY_TYPES } from '../../../utils/constants';
+import { DEFAULT_STATUS_OPTIONS } from '../StatusDropdown';
+import { resolvePropertyValue } from '../../../core/queryEngine';
 
 interface ChartViewProps {
   schema: any[];
@@ -64,6 +66,20 @@ export default function ChartView({ schema, rows, blockId, onOpenRow }: ChartVie
 
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
+  useEffect(() => {
+    if (!schema.some(p => p.id === groupByPropId)) {
+      setGroupByPropId(groupableProps[0]?.id || schema[0]?.id || '');
+    }
+  }, [schema, groupableProps, groupByPropId]);
+
+  useEffect(() => {
+    if (metricPropId && !numericProps.some(p => p.id === metricPropId)) {
+      setMetricPropId(numericProps[0]?.id || '');
+    } else if (!metricPropId && numericProps.length > 0) {
+      setMetricPropId(numericProps[0].id);
+    }
+  }, [numericProps, metricPropId]);
+
   const groupByProp = schema.find(p => p.id === groupByPropId) || groupableProps[0];
   const metricProp = schema.find(p => p.id === metricPropId);
 
@@ -71,18 +87,35 @@ export default function ChartView({ schema, rows, blockId, onOpenRow }: ChartVie
   const aggregatedData = useMemo(() => {
     if (!groupByProp) return [];
 
+    const options = groupByProp.config?.options?.length > 0
+      ? groupByProp.config.options
+      : (groupByProp.type === PROPERTY_TYPES.STATUS ? DEFAULT_STATUS_OPTIONS : []);
+    const resolveGroupLabel = (val: any): string => {
+      if (groupByProp.type === PROPERTY_TYPES.SELECT || groupByProp.type === PROPERTY_TYPES.MULTI_SELECT || groupByProp.type === PROPERTY_TYPES.STATUS) {
+        const match = options.find((o: any) => String(o.id) === String(val) || String(o.value) === String(val) || String(o.name) === String(val));
+        if (match) return match.label || match.name || match.value || String(val);
+      }
+      if (typeof val === 'object' && val !== null && val.start) {
+        return val.end ? `${val.start} - ${val.end}` : String(val.start);
+      }
+      return String(val);
+    };
+
     const groupMap = new Map<string, { label: string; values: number[]; rowCount: number }>();
 
     for (const row of rows) {
-      let rawKey = row.values[groupByProp.id];
-      if (rawKey === undefined || rawKey === null || rawKey === '') {
+      const resolved = (groupByProp.type === PROPERTY_TYPES.FORMULA || groupByProp.type === PROPERTY_TYPES.ROLLUP)
+        ? resolvePropertyValue(row, groupByProp, schema)
+        : row.values[groupByProp.id];
+      let rawKey: string;
+      if (resolved === undefined || resolved === null || resolved === '') {
         rawKey = 'Empty / None';
-      } else if (Array.isArray(rawKey)) {
-        rawKey = rawKey.length > 0 ? rawKey.join(', ') : 'Empty / None';
-      } else if (typeof rawKey === 'boolean') {
-        rawKey = rawKey ? 'Yes' : 'No';
+      } else if (Array.isArray(resolved)) {
+        rawKey = resolved.length > 0 ? resolved.map(resolveGroupLabel).join(', ') : 'Empty / None';
+      } else if (typeof resolved === 'boolean') {
+        rawKey = resolved ? 'Yes' : 'No';
       } else {
-        rawKey = String(rawKey);
+        rawKey = resolveGroupLabel(resolved);
       }
 
       if (!groupMap.has(rawKey)) {
@@ -93,7 +126,10 @@ export default function ChartView({ schema, rows, blockId, onOpenRow }: ChartVie
       entry.rowCount++;
 
       if (metricProp) {
-        const num = parseFloat(row.values[metricProp.id]);
+        const rawMetric = (metricProp.type === PROPERTY_TYPES.FORMULA || metricProp.type === PROPERTY_TYPES.ROLLUP)
+          ? resolvePropertyValue(row, metricProp, schema)
+          : row.values[metricProp.id];
+        const num = parseFloat(String(rawMetric));
         if (!isNaN(num)) entry.values.push(num);
       }
     }
@@ -124,11 +160,11 @@ export default function ChartView({ schema, rows, blockId, onOpenRow }: ChartVie
   }, [rows, groupByProp, metricProp, aggregation]);
 
   const totalSum = useMemo(() => {
-    return aggregatedData.reduce((sum, item) => sum + item.value, 0);
+    return aggregatedData.reduce((sum, item) => sum + Math.max(0, item.value), 0);
   }, [aggregatedData]);
 
   const maxVal = useMemo(() => {
-    const m = Math.max(...aggregatedData.map(d => d.value), 1);
+    const m = Math.max(...aggregatedData.map(d => Math.max(0, d.value)), 1);
     return m;
   }, [aggregatedData]);
 
@@ -261,7 +297,8 @@ export default function ChartView({ schema, rows, blockId, onOpenRow }: ChartVie
                 const barWidth = Math.min(48, Math.max(16, (500 / aggregatedData.length) - 12));
                 const spacing = 510 / aggregatedData.length;
                 const x = 60 + idx * spacing + (spacing - barWidth) / 2;
-                const barHeight = maxVal > 0 ? (d.value / maxVal) * 160 : 0;
+                const clampedVal = Math.max(0, d.value);
+                const barHeight = maxVal > 0 ? (clampedVal / maxVal) * 160 : 0;
                 const y = 200 - barHeight;
                 const color = CHART_PALETTE[idx % CHART_PALETTE.length];
                 const isHovered = hoveredIndex === idx;
@@ -329,19 +366,26 @@ export default function ChartView({ schema, rows, blockId, onOpenRow }: ChartVie
               {/* Compute Points */}
               {(() => {
                 const points = aggregatedData.map((d, idx) => {
-                  const spacing = 510 / Math.max(1, aggregatedData.length - 1);
-                  const x = 60 + idx * spacing;
-                  const y = 200 - (maxVal > 0 ? (d.value / maxVal) * 160 : 0);
+                  const spacing = aggregatedData.length > 1 ? 510 / (aggregatedData.length - 1) : 0;
+                  const x = aggregatedData.length === 1 ? 315 : 60 + idx * spacing;
+                  const clampedVal = Math.max(0, d.value);
+                  const y = 200 - (maxVal > 0 ? (clampedVal / maxVal) * 160 : 0);
                   return { x, y, ...d };
                 });
 
                 const polyPoints = points.map(p => `${p.x},${p.y}`).join(' ');
-                const areaPoints = `60,200 ${polyPoints} ${points[points.length - 1]?.x || 60},200`;
+                const areaPoints = points.length > 1
+                  ? `${points[0].x},200 ${polyPoints} ${points[points.length - 1].x},200`
+                  : '';
 
                 return (
                   <>
-                    <polygon points={areaPoints} fill="rgba(99, 102, 241, 0.12)" />
-                    <polyline points={polyPoints} fill="none" stroke="#6366f1" strokeWidth="2.5" />
+                    {points.length > 1 && (
+                      <>
+                        <polygon points={areaPoints} fill="rgba(99, 102, 241, 0.12)" />
+                        <polyline points={polyPoints} fill="none" stroke="#6366f1" strokeWidth="2.5" />
+                      </>
+                    )}
                     {points.map((p, idx) => (
                       <g key={idx} onMouseEnter={() => setHoveredIndex(idx)} onMouseLeave={() => setHoveredIndex(null)}>
                         <circle
@@ -391,7 +435,8 @@ export default function ChartView({ schema, rows, blockId, onOpenRow }: ChartVie
                 const strokeWidth = 32;
 
                 return aggregatedData.map((d, idx) => {
-                  const fraction = totalSum > 0 ? d.value / totalSum : 0;
+                  const safeVal = Math.max(0, d.value);
+                  const fraction = totalSum > 0 ? safeVal / totalSum : 0;
                   const angle = fraction * 360;
                   const startAngle = cumulativeAngle;
                   cumulativeAngle += angle;

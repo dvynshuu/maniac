@@ -18,19 +18,38 @@ if (purify && typeof purify.addHook === 'function') {
   });
 }
 
+const SAFE_FALLBACK_STRIP_TAGS = /<\/?(script|style|iframe|form|input|button|svg|math|object|embed|base)\b[^>]*>/gi;
+const SAFE_FALLBACK_HANDLERS = /\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+const SAFE_FALLBACK_PROTO = /(href|src|action|data)\s*=\s*(["'])\s*(?:javascript|vbscript|data):[^"']*\2/gi;
+
+function fallbackSanitizeHtml(html: string): string {
+  return html
+    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, '')
+    .replace(SAFE_FALLBACK_STRIP_TAGS, '')
+    .replace(SAFE_FALLBACK_HANDLERS, '')
+    .replace(SAFE_FALLBACK_PROTO, '$1=$2#$2');
+}
+
 /**
  * Sanitizes HTML content to prevent XSS attacks.
  */
 export const sanitize = (html: any): string => {
   if (typeof html !== 'string') return html as any;
-  if (!purify || typeof purify.sanitize !== 'function') return html;
+  if (!purify || typeof purify.sanitize !== 'function') {
+    return fallbackSanitizeHtml(html);
+  }
   
   return purify.sanitize(html, {
     ALLOWED_TAGS: [
       'b', 'i', 'em', 'strong', 'u', 's', 'code', 'pre', 'a', 'span', 'br',
       'h1', 'h2', 'h3', 'ul', 'ol', 'li', 'blockquote', 'img', 'div', 'p'
     ],
-    ALLOWED_ATTR: ['href', 'target', 'src', 'alt', 'class', 'data-page-id', 'contenteditable'],
+    ALLOWED_ATTR: [
+      'href', 'target', 'src', 'alt', 'class', 'data-page-id',
+      'data-mention', 'data-transclusion', 'data-block-id', 'data-text',
+      'data-block-type', 'data-title', 'data-icon', 'data-db-chip', 'data-backlink'
+    ],
     ADD_ATTR: ['target'],
     FORBID_TAGS: ['script', 'style', 'iframe', 'form', 'input', 'button', 'svg', 'math', 'object', 'embed', 'base'],
     FORBID_ATTR: ['onerror', 'onclick', 'onload', 'onmouseover', 'onmouseout', 'onfocus', 'onblur'],
@@ -40,27 +59,44 @@ export const sanitize = (html: any): string => {
 
 export const content_sanitizer = sanitize;
 
+const URL_PROPERTY_KEYS = new Set(['url', 'src', 'href', 'coverimage', 'favicon', 'thumbnail']);
+const RAW_TEXT_PROPERTY_KEYS = new Set(['code', 'formula', 'question', 'answer', 'clozetext']);
+
+function isUrlPropertyKey(key: string): boolean {
+  const lower = key.toLowerCase();
+  return lower.includes('url') || URL_PROPERTY_KEYS.has(lower);
+}
+
 /**
  * Recursively sanitizes object properties and arrays.
  */
 export const sanitizeObject = (obj: any): any => {
   if (!obj || typeof obj !== 'object') return obj;
   if (Array.isArray(obj)) {
-    return obj.map(item => (typeof item === 'string' ? (item.startsWith('http') ? sanitizeUrl(item) : sanitize(item)) : (typeof item === 'object' ? sanitizeObject(item) : item)));
+    return obj.map(item => (
+      typeof item === 'string'
+        ? (/^(https?:|javascript:|vbscript:|data:)/i.test(item.trim()) ? sanitizeUrl(item) : sanitize(item))
+        : (typeof item === 'object' ? sanitizeObject(item) : item)
+    ));
   }
   const cleanProps: Record<string, any> = {};
   for (const key in obj) {
-    if (typeof obj[key] === 'string') {
-      const val = obj[key];
-      if (val.startsWith('http') || key.toLowerCase().includes('url')) {
+    if (!Object.prototype.hasOwnProperty.call(obj, key)) continue;
+    const val = obj[key];
+    if (typeof val === 'string') {
+      if (isUrlPropertyKey(key) || /^https?:\/\//i.test(val.trim())) {
         cleanProps[key] = sanitizeUrl(val);
+      } else if (RAW_TEXT_PROPERTY_KEYS.has(key.toLowerCase())) {
+        cleanProps[key] = val;
       } else {
         cleanProps[key] = sanitize(val);
       }
-    } else if (typeof obj[key] === 'object') {
-      cleanProps[key] = sanitizeObject(obj[key]);
-    } else if (typeof obj[key] === 'boolean' || typeof obj[key] === 'number') {
-      cleanProps[key] = obj[key];
+    } else if (val && typeof val === 'object') {
+      cleanProps[key] = sanitizeObject(val);
+    } else if (typeof val === 'boolean' || typeof val === 'number') {
+      cleanProps[key] = val;
+    } else if (val === null) {
+      cleanProps[key] = null;
     }
   }
   return cleanProps;
@@ -75,6 +111,12 @@ export const sanitizeUrl = (url: any): string => {
   const trimmedUrl = url.trim();
   if (!trimmedUrl) return '#';
 
+  // Strip ASCII control characters and whitespace before scheme checks to block java\tscript: bypasses
+  const normalizedForCheck = trimmedUrl.replace(/[\u0000-\u0020\u007f]+/g, '');
+  if (/^(javascript|vbscript|data):/i.test(normalizedForCheck)) {
+    return '#';
+  }
+
   try {
     const origin = typeof window !== 'undefined' && window.location ? window.location.origin : 'http://localhost';
     const parsed = new URL(trimmedUrl, origin);
@@ -83,8 +125,8 @@ export const sanitizeUrl = (url: any): string => {
     if (['javascript:', 'vbscript:', 'data:'].includes(protocol)) {
       return '#';
     }
-  } catch (e) {
-    if (/^\s*(javascript|vbscript|data):/i.test(trimmedUrl)) {
+  } catch {
+    if (/^(javascript|vbscript|data):/i.test(normalizedForCheck)) {
       return '#';
     }
   }

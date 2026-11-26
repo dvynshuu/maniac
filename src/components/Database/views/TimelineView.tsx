@@ -4,6 +4,17 @@ import {
   Plus, Clock, ArrowRight, CheckCircle2, Circle 
 } from 'lucide-react';
 import { PROPERTY_TYPES } from '../../../utils/constants';
+import { DEFAULT_STATUS_OPTIONS } from '../StatusDropdown';
+
+function parseTimelineDateMs(raw: any): number {
+  if (!raw) return NaN;
+  const str = String(raw).trim();
+  const isoDateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+  if (isoDateOnly) {
+    return new Date(Number(isoDateOnly[1]), Number(isoDateOnly[2]) - 1, Number(isoDateOnly[3])).getTime();
+  }
+  return new Date(str).getTime();
+}
 
 interface TimelineViewProps {
   schema: any[];
@@ -41,6 +52,12 @@ export default function TimelineView({
   const [datePropId, setDatePropId] = useState<string>(
     dateProps[0]?.id || ''
   );
+
+  useEffect(() => {
+    if (!dateProps.some(dp => dp.id === datePropId)) {
+      setDatePropId(dateProps[0]?.id || '');
+    }
+  }, [dateProps, datePropId]);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -119,10 +136,10 @@ export default function TimelineView({
 
       if (rawDate) {
         if (typeof rawDate === 'object' && rawDate.start) {
-          startMs = new Date(rawDate.start).getTime();
-          endMs = rawDate.end ? new Date(rawDate.end).getTime() : startMs + 24 * 60 * 60 * 1000;
+          startMs = parseTimelineDateMs(rawDate.start);
+          endMs = rawDate.end ? parseTimelineDateMs(rawDate.end) : startMs + 24 * 60 * 60 * 1000;
         } else {
-          startMs = new Date(rawDate).getTime();
+          startMs = parseTimelineDateMs(rawDate);
           endMs = startMs + 2 * 24 * 60 * 60 * 1000; // default 2 days span
         }
       } else {
@@ -134,11 +151,22 @@ export default function TimelineView({
       if (isNaN(startMs)) startMs = startTimeMs;
       if (isNaN(endMs) || endMs <= startMs) endMs = startMs + 24 * 60 * 60 * 1000;
 
-      const leftPx = Math.max(0, ((startMs - startTimeMs) / totalDurationMs) * totalWidthPx);
-      const widthPx = Math.max(40, ((endMs - startMs) / totalDurationMs) * totalWidthPx);
+      const rawLeftPx = ((startMs - startTimeMs) / totalDurationMs) * totalWidthPx;
+      const rawWidthPx = Math.max(40, ((endMs - startMs) / totalDurationMs) * totalWidthPx);
+      const rawRightPx = rawLeftPx + rawWidthPx;
+      const isVisible = rawRightPx > 0 && rawLeftPx < totalWidthPx;
+      const leftPx = Math.max(0, rawLeftPx);
+      const widthPx = isVisible ? Math.max(24, Math.min(totalWidthPx, rawRightPx) - leftPx) : 0;
 
-      const statusVal = statusProp ? row.values[statusProp.id] : null;
-      const isDone = String(statusVal || '').toLowerCase().includes('done') || String(statusVal || '').toLowerCase().includes('complete');
+      const rawStatusVal = statusProp ? row.values[statusProp.id] : null;
+      const statusOpts = statusProp?.config?.options?.length > 0 ? statusProp.config.options : DEFAULT_STATUS_OPTIONS;
+      const matchedStatus = rawStatusVal
+        ? statusOpts.find((o: any) => String(o.id) === String(rawStatusVal) || String(o.value) === String(rawStatusVal) || String(o.name) === String(rawStatusVal))
+        : null;
+      const statusVal = matchedStatus ? (matchedStatus.label || matchedStatus.name || matchedStatus.value || matchedStatus.id) : rawStatusVal;
+      const isDone = matchedStatus?.group === 'complete' ||
+        String(statusVal || '').toLowerCase().includes('done') ||
+        String(statusVal || '').toLowerCase().includes('complete');
 
       return {
         row,
@@ -147,6 +175,7 @@ export default function TimelineView({
         endMs,
         leftPx,
         widthPx,
+        isVisible,
         statusVal,
         isDone,
         rowIndex: idx,
@@ -294,23 +323,25 @@ export default function TimelineView({
 
               {/* Task Bars Layer */}
               <div className="timeline-bars-layer">
-                {rowBars.map(({ row, title, leftPx, widthPx, isDone, rowIndex }) => (
+                {rowBars.map(({ row, title, leftPx, widthPx, isVisible, isDone, rowIndex }) => (
                   <div
                     key={row.id}
                     className="timeline-row-lane"
                     style={{ top: `${rowIndex * 40}px` }}
                   >
-                    <div
-                      className={`timeline-bar-pill ${isDone ? 'is-completed' : ''}`}
-                      style={{
-                        left: `${leftPx}px`,
-                        width: `${widthPx}px`,
-                      }}
-                      onClick={() => onOpenRow(row)}
-                    >
-                      <span className="bar-label truncate">{title}</span>
-                      <div className="bar-resize-handle" />
-                    </div>
+                    {isVisible && (
+                      <div
+                        className={`timeline-bar-pill ${isDone ? 'is-completed' : ''}`}
+                        style={{
+                          left: `${leftPx}px`,
+                          width: `${widthPx}px`,
+                        }}
+                        onClick={() => onOpenRow(row)}
+                      >
+                        <span className="bar-label truncate">{title}</span>
+                        <div className="bar-resize-handle" />
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

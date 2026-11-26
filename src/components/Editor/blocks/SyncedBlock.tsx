@@ -6,7 +6,9 @@ import { useShallow } from 'zustand/react/shallow';
 import { selectSyncedCount } from '../../../core/derivedCache';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import BlockRenderer from '../BlockRenderer';
-import { RefreshCw, Unlink, Copy, Check, Plus, ExternalLink } from 'lucide-react';
+import { RefreshCw, Unlink, Copy, Check } from 'lucide-react';
+import { EditorEngine } from '../../../core/editor/Engine';
+import { createId } from '../../../core/ids/identity';
 
 export default function SyncedBlock({ block }: { block: any }) {
   const isOriginal = block.properties?.isOriginal !== false && !block.properties?.sourceBlockId;
@@ -36,13 +38,29 @@ export default function SyncedBlock({ block }: { block: any }) {
     }
   };
 
-  const handleUnsync = () => {
+  const handleUnsync = async () => {
     if (isOriginal) {
       // Convert original synced block to a normal container / text
-      engine.convertType(block.id, 'text');
+      await engine.convertType(block.id, 'text');
     } else {
-      // Detach reference: duplicate children into local blocks
-      engine.convertType(block.id, 'text');
+      // Detach reference: duplicate source children into local blocks under this block
+      const store = useBlockStore.getState();
+      const tx = engine.startTransaction();
+      let afterId: string | null = null;
+      for (const childId of childBlockIds) {
+        const child = store.blockMap[childId];
+        if (!child) continue;
+        const newId = createId();
+        tx.createBlock(child.type, block.id, afterId, { ...(child.properties || {}) });
+        const op = tx.ops[tx.ops.length - 1];
+        if (op) {
+          op.payload.id = newId;
+          op.payload.content = child.content;
+        }
+        afterId = newId;
+      }
+      tx.convertType(block.id, 'text', { sourceBlockId: undefined, isOriginal: undefined });
+      await tx.commit();
     }
   };
 
@@ -104,7 +122,11 @@ export default function SyncedBlock({ block }: { block: any }) {
               color: 'var(--text-placeholder)',
               fontSize: '14px',
             }}
-            onClick={() => engine.insertAfter(null, 'text', { parentId: sourceId })}
+            onClick={() => {
+              const targetPageId = sourceBlock?.pageId || block.pageId;
+              const targetEngine = targetPageId === engine.pageId ? engine : new EditorEngine(targetPageId);
+              targetEngine.insertAfter(null, 'text', { parentId: sourceId });
+            }}
           >
             Empty synced container. Click to add blocks...
           </div>

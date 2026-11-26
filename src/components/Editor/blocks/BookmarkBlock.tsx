@@ -1,12 +1,17 @@
 import React, { useState } from 'react';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
+import { sanitizeUrl } from '../../../utils/sanitizer';
 import { ExternalLink, Bookmark, Globe, Edit2, Check, X, Copy } from 'lucide-react';
 
 export default function BookmarkBlock({ block }: { block: any }) {
-  const url = block.properties?.url || block.content || '';
+  const rawUrl = block.properties?.url || block.content || '';
+  const safeUrl = rawUrl ? sanitizeUrl(rawUrl) : '';
+  const url = safeUrl === '#' ? '' : safeUrl;
   const title = block.properties?.title || '';
   const description = block.properties?.description || '';
-  const thumbnail = block.properties?.thumbnail || '';
+  const rawThumbnail = block.properties?.thumbnail || '';
+  const safeThumbnail = rawThumbnail ? sanitizeUrl(rawThumbnail) : '';
+  const thumbnail = safeThumbnail === '#' ? '' : safeThumbnail;
 
   const [inputUrl, setInputUrl] = useState(url);
   const [isEditing, setIsEditing] = useState(!url);
@@ -31,16 +36,18 @@ export default function BookmarkBlock({ block }: { block: any }) {
     if (e) e.preventDefault();
     let normalized = inputUrl.trim();
     if (!normalized) return;
-    if (!/^https?:\/\//i.test(normalized)) {
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalized)) {
       normalized = `https://${normalized}`;
     }
+    const safe = sanitizeUrl(normalized);
+    if (safe === '#') return;
 
-    const host = getHostname(normalized);
+    const host = getHostname(safe);
     engine.updateBlock(block.id, {
-      content: normalized,
+      content: safe,
       properties: {
         ...block.properties,
-        url: normalized,
+        url: safe,
         title: title || host,
         description: description || `Link to ${host}`,
       },
@@ -118,7 +125,7 @@ export default function BookmarkBlock({ block }: { block: any }) {
             {thumbnail ? (
               <div
                 className="bookmark-thumbnail"
-                style={{ backgroundImage: `url(${thumbnail})` }}
+                style={{ backgroundImage: `url("${thumbnail.replace(/"/g, '%22')}")` }}
               />
             ) : (
               <div className="bookmark-thumbnail-placeholder">

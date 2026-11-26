@@ -49,8 +49,8 @@ export function buildDatabaseRecords(databases, allRows, schemaByDbUuid) {
             id: `view_${db.id}`,
             name: 'Table',
             type: 'table',
-            sort: [],
-            filter: [],
+            sorts: [],
+            filters: [],
           },
         ],
       },
@@ -61,7 +61,7 @@ export function buildDatabaseRecords(databases, allRows, schemaByDbUuid) {
       updatedLogical: 1,
       createdAt: now,
       updatedAt: now,
-      words: 0,
+      words: db.title ? db.title.toLowerCase().split(/\s+/).filter(Boolean) : [],
     };
 
     databaseBlocks.push(dbBlock);

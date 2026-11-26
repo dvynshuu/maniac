@@ -6,6 +6,7 @@ import {
 import { useBlockStore } from '../../../stores/blockStore';
 import { storeBlob, loadBlobUrl, isBlobRef } from '../../../utils/blobService';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
+import { sanitizeUrl } from '../../../utils/sanitizer';
 
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return '';
@@ -60,7 +61,8 @@ export default function FileBlock({ block }: { block: any }) {
         if (!cancelled) setRenderUrl(url);
       });
     } else {
-      setRenderUrl(ref);
+      const safe = sanitizeUrl(ref);
+      setRenderUrl(safe === '#' ? null : safe);
     }
 
     return () => { cancelled = true; };
@@ -89,12 +91,13 @@ export default function FileBlock({ block }: { block: any }) {
 
   const handleUrlSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!urlInput.trim()) return;
-    const filename = urlInput.split('/').pop()?.split('?')[0] || 'Remote File';
+    const safeUrl = sanitizeUrl(urlInput.trim());
+    if (!urlInput.trim() || safeUrl === '#') return;
+    const filename = safeUrl.split('/').pop()?.split('?')[0] || 'Remote File';
     engine.updateBlock(block.id, {
       properties: {
         ...block.properties,
-        src: urlInput.trim(),
+        src: safeUrl,
         name: filename,
       }
     });

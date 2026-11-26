@@ -218,7 +218,13 @@ export const BLOCK_PROPERTY_DEFAULTS: Record<string, BlockProperties> = {
 };
 
 export function createFidelityBlock(pageId: string, type: BlockType, overrides: Partial<Block> = {}): Block {
-  const defaults = BLOCK_PROPERTY_DEFAULTS[type] || {};
+  const rawDefaults = BLOCK_PROPERTY_DEFAULTS[type] || {};
+  const defaults = typeof structuredClone === 'function'
+    ? structuredClone(rawDefaults)
+    : JSON.parse(JSON.stringify(rawDefaults));
+  if (type === 'flashcard') {
+    defaults.nextReview = Date.now();
+  }
   const now = Date.now();
   const sortOrder = overrides.sortOrder || (overrides as any).orderKey || 'm';
   return {

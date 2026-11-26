@@ -20,55 +20,78 @@ export function resolvePropertyValue(row, prop, schema, visited = new Set()) {
   if (!prop) return undefined;
   
   if (prop.type === 'rollup') {
-    const { relationPropertyId, targetPropertyId, calculate } = prop.config || {};
-    if (!relationPropertyId || !targetPropertyId) return '';
+    if (visited.has(prop.id)) {
+      return '#CYCLE!';
+    }
+    visited.add(prop.id);
 
-    const relationVal = row.values[relationPropertyId];
-    const relatedRowIds = Array.isArray(relationVal) ? relationVal : [];
-    if (relatedRowIds.length === 0) return '';
+    try {
+      const { relationPropertyId, targetPropertyId, calculate } = prop.config || {};
+      if (!relationPropertyId || !targetPropertyId) return '';
 
-    const relationProperty = schema.find(p => p.id === relationPropertyId);
-    const relatedDatabaseId = relationProperty?.config?.relatedDatabaseId;
-    if (!relatedDatabaseId) return '';
+      const relationVal = row.values[relationPropertyId];
+      const relatedRowIds = Array.isArray(relationVal) ? relationVal : [];
+      if (relatedRowIds.length === 0) return '';
 
-    const relatedDb = useDatabaseStore.getState().databases[relatedDatabaseId];
-    const relatedRows = relatedDb?.rows || [];
-    if (relatedRows.length === 0) return '';
+      const relationProperty = schema.find(p => p.id === relationPropertyId);
+      const relatedDatabaseId = relationProperty?.config?.relatedDatabaseId;
+      if (!relatedDatabaseId) return '';
 
-    const values = relatedRowIds.map(id => {
-      const r = relatedRows.find(item => item.id === id);
-      // Pass the visited set to target property resolution to prevent loops
-      return r ? resolvePropertyValue(r, relatedDb.schema.find(p => p.id === targetPropertyId), relatedDb.schema, visited) : null;
-    }).filter(v => v !== undefined && v !== null && v !== '');
+      const relatedDb = useDatabaseStore.getState().databases[relatedDatabaseId];
+      const relatedRows = relatedDb?.rows || [];
+      if (relatedRows.length === 0) return '';
 
-    switch (calculate) {
-      case 'count_all':
-        return relatedRowIds.length;
-      case 'count_unique':
-        return new Set(values).size;
-      case 'count_empty':
-        return relatedRowIds.length - values.length;
-      case 'count_not_empty':
-        return values.length;
-      case 'sum': {
-        const nums = values.map(Number).filter(n => !isNaN(n));
-        return nums.reduce((sum, n) => sum + n, 0);
+      const values = relatedRowIds.map(id => {
+        const r = relatedRows.find(item => item.id === id);
+        // Pass the visited set to target property resolution to prevent loops
+        return r ? resolvePropertyValue(r, relatedDb.schema.find(p => p.id === targetPropertyId), relatedDb.schema, visited) : null;
+      }).filter(v => v !== undefined && v !== null && v !== '');
+
+      switch (calculate) {
+        case 'count_all':
+          return relatedRowIds.length;
+        case 'count_unique':
+          return new Set(values).size;
+        case 'count_empty':
+          return relatedRowIds.length - values.length;
+        case 'count_not_empty':
+          return values.length;
+        case 'percent_empty':
+          return relatedRowIds.length > 0 ? Math.round(((relatedRowIds.length - values.length) / relatedRowIds.length) * 100) : 0;
+        case 'percent_not_empty':
+          return relatedRowIds.length > 0 ? Math.round((values.length / relatedRowIds.length) * 100) : 0;
+        case 'sum': {
+          const nums = values.map(Number).filter(n => !isNaN(n));
+          return nums.reduce((sum, n) => sum + n, 0);
+        }
+        case 'average': {
+          const nums = values.map(Number).filter(n => !isNaN(n));
+          return nums.length > 0 ? (nums.reduce((sum, n) => sum + n, 0) / nums.length) : 0;
+        }
+        case 'median': {
+          const nums = values.map(Number).filter(n => !isNaN(n)).sort((a, b) => a - b);
+          if (nums.length === 0) return 0;
+          const mid = Math.floor(nums.length / 2);
+          return nums.length % 2 !== 0 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+        }
+        case 'min': {
+          const nums = values.map(Number).filter(n => !isNaN(n));
+          return nums.length > 0 ? Math.min(...nums) : 0;
+        }
+        case 'max': {
+          const nums = values.map(Number).filter(n => !isNaN(n));
+          return nums.length > 0 ? Math.max(...nums) : 0;
+        }
+        case 'range': {
+          const nums = values.map(Number).filter(n => !isNaN(n));
+          return nums.length > 0 ? Math.max(...nums) - Math.min(...nums) : 0;
+        }
+        case 'show_original':
+        default:
+          return values.join(', ');
       }
-      case 'average': {
-        const nums = values.map(Number).filter(n => !isNaN(n));
-        return nums.length > 0 ? (nums.reduce((sum, n) => sum + n, 0) / nums.length) : 0;
-      }
-      case 'min': {
-        const nums = values.map(Number).filter(n => !isNaN(n));
-        return nums.length > 0 ? Math.min(...nums) : 0;
-      }
-      case 'max': {
-        const nums = values.map(Number).filter(n => !isNaN(n));
-        return nums.length > 0 ? Math.max(...nums) : 0;
-      }
-      case 'show_original':
-      default:
-        return values.join(', ');
+    } finally {
+      visited.delete(prop.id);
     }
   }
 
@@ -119,10 +142,20 @@ export function applyFilters(rows, filters, schema) {
           return val.length > 0;
         case 'empty':
           return val.length === 0;
-        case 'greater_than':
-          return prop?.type === 'number' || prop?.type === 'rollup' ? Number(rawVal) > Number(f.value) : false;
-        case 'less_than':
-          return prop?.type === 'number' || prop?.type === 'rollup' ? Number(rawVal) < Number(f.value) : false;
+        case 'greater_than': {
+          const isNumericProp = prop?.type === 'number' || prop?.type === 'rollup' || prop?.type === 'formula';
+          if (!isNumericProp || rawVal === '' || rawVal === null || rawVal === undefined) return false;
+          const numVal = Number(rawVal);
+          const filterNum = Number(f.value);
+          return !isNaN(numVal) && !isNaN(filterNum) && numVal > filterNum;
+        }
+        case 'less_than': {
+          const isNumericProp = prop?.type === 'number' || prop?.type === 'rollup' || prop?.type === 'formula';
+          if (!isNumericProp || rawVal === '' || rawVal === null || rawVal === undefined) return false;
+          const numVal = Number(rawVal);
+          const filterNum = Number(f.value);
+          return !isNaN(numVal) && !isNaN(filterNum) && numVal < filterNum;
+        }
         case 'date_before':
           return prop?.type === 'date' && rawVal ? new Date(rawVal) < new Date(f.value) : false;
         case 'date_after':
@@ -159,8 +192,14 @@ export function applySorts(rows, sorts, schema) {
       const bVal = resolvePropertyValue(b, prop, schema);
 
       let cmp = 0;
-      if (prop?.type === 'number' || (prop?.type === 'rollup' && typeof aVal === 'number')) {
-        cmp = (Number(aVal) || 0) - (Number(bVal) || 0);
+      const isNumericType = prop?.type === 'number' || prop?.type === 'rollup' || prop?.type === 'formula';
+      const aNum = (aVal !== '' && aVal !== null && aVal !== undefined) ? Number(aVal) : NaN;
+      const bNum = (bVal !== '' && bVal !== null && bVal !== undefined) ? Number(bVal) : NaN;
+      if (isNumericType && (!isNaN(aNum) || !isNaN(bNum))) {
+        if (isNaN(aNum) && isNaN(bNum)) cmp = 0;
+        else if (isNaN(aNum)) cmp = 1;
+        else if (isNaN(bNum)) cmp = -1;
+        else cmp = aNum - bNum;
       } else if (prop?.type === 'date') {
         cmp = (new Date(aVal || 0)).getTime() - (new Date(bVal || 0)).getTime();
       } else if (prop?.type === 'checkbox') {
@@ -331,7 +370,13 @@ export function useFilteredDatabaseRows(blockId: string, filters = [], sorts = [
       `filteredRows_${cacheKey}`,
       [
         (state: any) => state.getDatabaseData(blockId).rows,
-        (state: any) => state.getDatabaseData(blockId).schema
+        (state: any) => state.getDatabaseData(blockId).schema,
+        (state: any) => {
+          const schema = state.getDatabaseData(blockId).schema;
+          return Array.isArray(schema) && schema.some((p: any) => p.type === 'rollup')
+            ? state.databases
+            : null;
+        }
       ],
       (rows: any, schema: any) => {
         if (!rows || !schema) return EMPTY_ARRAY;

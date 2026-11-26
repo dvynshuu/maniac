@@ -2,7 +2,65 @@ import { create } from 'zustand';
 import { db } from '../db/database';
 import { createTracker, createTrackerEntry, createTrackerField } from '../utils/helpers';
 import { useUIStore } from './uiStore';
+import { useSecurityStore } from './securityStore';
+import { SecurityService } from '../utils/securityService';
 import { Tracker, TrackerEntry, TrackerField } from '../types/tracker';
+
+let _entriesLoadId = 0;
+const _pendingEntryUpdates = new Map<string, Promise<any>>();
+
+async function encryptTrackerForDB(tracker: any): Promise<any> {
+  const key = useSecurityStore.getState().derivedKey;
+  if (!key) return tracker;
+  const copy = { ...tracker, _isEncrypted: true };
+  if (typeof copy.name === 'string' && !SecurityService.isEncrypted(copy.name)) {
+    copy.name = await SecurityService.encrypt(copy.name, key);
+  }
+  if (Array.isArray(copy.fields)) {
+    copy.fields = await SecurityService.encrypt(JSON.stringify(copy.fields), key);
+  }
+  return copy;
+}
+
+async function decryptTrackerFromDB(tracker: any): Promise<Tracker> {
+  const key = useSecurityStore.getState().derivedKey;
+  if (!tracker._isEncrypted || !key) return tracker;
+  let name = tracker.name;
+  let fields = tracker.fields;
+  if (typeof name === 'string' && SecurityService.isEncrypted(name)) {
+    try { name = (await SecurityService.decrypt(name, key)) ?? '🔒 Encrypted Tracker'; } catch { name = '🔒 Encrypted Tracker'; }
+  }
+  if (typeof fields === 'string' && SecurityService.isEncrypted(fields)) {
+    try {
+      const dec = await SecurityService.decrypt(fields, key);
+      fields = dec ? JSON.parse(dec) : [];
+    } catch { fields = []; }
+  }
+  return { ...tracker, name, fields: Array.isArray(fields) ? fields : [] };
+}
+
+async function encryptEntryForDB(entry: any): Promise<any> {
+  const key = useSecurityStore.getState().derivedKey;
+  if (!key) return entry;
+  const copy = { ...entry, _isEncrypted: true };
+  if (copy.data && typeof copy.data === 'object') {
+    copy.data = await SecurityService.encrypt(JSON.stringify(copy.data), key);
+  }
+  return copy;
+}
+
+export async function decryptEntryFromDB(entry: any): Promise<TrackerEntry> {
+  const key = useSecurityStore.getState().derivedKey;
+  if (!entry._isEncrypted || !key) return entry;
+  let data = entry.data;
+  if (typeof data === 'string' && SecurityService.isEncrypted(data)) {
+    try {
+      const dec = await SecurityService.decrypt(data, key);
+      data = dec ? JSON.parse(dec) : {};
+    } catch { data = {}; }
+  }
+  return { ...entry, data: (data && typeof data === 'object') ? data : {} };
+}
 
 export interface TrackerStore {
   trackers: Tracker[];
@@ -28,33 +86,44 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
   entries: [],
 
   loadTrackers: async () => {
-    const trackers = await db.trackers.toArray();
+    const rawTrackers = await db.trackers.toArray();
+    const trackers = await Promise.all(rawTrackers.map(decryptTrackerFromDB));
     set({ trackers });
   },
 
   loadEntries: async (trackerId) => {
+    const loadId = ++_entriesLoadId;
     if (!trackerId) {
-      set({ entries: [] });
+      set({ entries: [], currentTrackerId: null });
       return;
     }
-    const entries = await db.tracker_entries
+    const rawEntries = await db.tracker_entries
       .where('trackerId')
       .equals(trackerId)
       .reverse()
       .sortBy('createdAt');
+    if (loadId !== _entriesLoadId) return;
+    const entries = await Promise.all(rawEntries.map(decryptEntryFromDB));
+    if (loadId !== _entriesLoadId) return;
     set({ entries, currentTrackerId: trackerId });
   },
 
   addTracker: async (overrides = {}) => {
     const tracker = createTracker(overrides);
-    await db.trackers.add(tracker);
+    const dbTracker = await encryptTrackerForDB(tracker);
+    await db.trackers.add(dbTracker);
     await get().loadTrackers();
     useUIStore.getState().updateOnboarding('trackersAdded');
     return tracker;
   },
 
   updateTracker: async (id, updates) => {
-    await db.trackers.update(id, { ...updates, updatedAt: Date.now() });
+    const raw = await db.trackers.get(id);
+    if (!raw) return;
+    const current = await decryptTrackerFromDB(raw);
+    const merged = { ...current, ...updates, updatedAt: Date.now() };
+    const dbTracker = await encryptTrackerForDB(merged);
+    await db.trackers.put(dbTracker);
     await get().loadTrackers();
   },
 
@@ -65,30 +134,36 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
   },
 
   addField: async (trackerId, fieldOverrides = {}) => {
-    const tracker = await db.trackers.get(trackerId);
-    if (!tracker) return;
+    const raw = await db.trackers.get(trackerId);
+    if (!raw) return;
+    const tracker = await decryptTrackerFromDB(raw);
     const field = createTrackerField(fieldOverrides);
     const fields = [...tracker.fields, field];
-    await db.trackers.update(trackerId, { fields, updatedAt: Date.now() });
+    const dbTracker = await encryptTrackerForDB({ ...tracker, fields, updatedAt: Date.now() });
+    await db.trackers.put(dbTracker);
     await get().loadTrackers();
     return field;
   },
 
   updateField: async (trackerId, fieldId, updates) => {
-    const tracker = await db.trackers.get(trackerId);
-    if (!tracker) return;
+    const raw = await db.trackers.get(trackerId);
+    if (!raw) return;
+    const tracker = await decryptTrackerFromDB(raw);
     const fields = tracker.fields.map((f) =>
       f.id === fieldId ? { ...f, ...updates } : f
     );
-    await db.trackers.update(trackerId, { fields, updatedAt: Date.now() });
+    const dbTracker = await encryptTrackerForDB({ ...tracker, fields, updatedAt: Date.now() });
+    await db.trackers.put(dbTracker);
     await get().loadTrackers();
   },
 
   deleteField: async (trackerId, fieldId) => {
-    const tracker = await db.trackers.get(trackerId);
-    if (!tracker) return;
+    const raw = await db.trackers.get(trackerId);
+    if (!raw) return;
+    const tracker = await decryptTrackerFromDB(raw);
     const fields = tracker.fields.filter((f) => f.id !== fieldId);
-    await db.trackers.update(trackerId, { fields, updatedAt: Date.now() });
+    const dbTracker = await encryptTrackerForDB({ ...tracker, fields, updatedAt: Date.now() });
+    await db.trackers.put(dbTracker);
     await get().loadTrackers();
   },
 
@@ -100,26 +175,36 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
       entries: [entry, ...s.entries].sort((a: any, b: any) => b.createdAt - a.createdAt)
     }));
     
-    await db.tracker_entries.add(entry);
+    const dbEntry = await encryptEntryForDB(entry);
+    await db.tracker_entries.add(dbEntry);
     return entry;
   },
 
   updateEntry: async (entryId, data) => {
+    const now = Date.now();
     // Optimistic update
     set(s => ({
       entries: s.entries.map(e => 
         e.id === entryId 
-          ? { ...e, data: { ...e.data, ...data }, updatedAt: Date.now() } 
+          ? { ...e, data: { ...e.data, ...data }, updatedAt: now } 
           : e
       )
     }));
     
-    const entry = await db.tracker_entries.get(entryId);
-    if (!entry) return;
-    await db.tracker_entries.update(entryId, {
-      data: { ...entry.data, ...data },
-      updatedAt: Date.now(),
-    });
+    const prevOp = _pendingEntryUpdates.get(entryId) || Promise.resolve();
+    const nextOp = prevOp.then(async () => {
+      const raw = await db.tracker_entries.get(entryId);
+      if (!raw) return;
+      const entry = await decryptEntryFromDB(raw);
+      const dbEntry = await encryptEntryForDB({
+        ...entry,
+        data: { ...entry.data, ...data },
+        updatedAt: now,
+      });
+      await db.tracker_entries.put(dbEntry);
+    }).catch(err => console.error('[trackerStore] updateEntry failed:', err));
+    _pendingEntryUpdates.set(entryId, nextOp);
+    await nextOp;
   },
 
   deleteEntry: async (entryId) => {

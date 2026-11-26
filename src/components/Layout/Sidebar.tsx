@@ -37,7 +37,7 @@ function Sidebar() {
   // Memoize expensive page tree build
   const activePages = useMemo(() => pages.filter((p) => !p.isArchived && !p.isDatabaseRow), [pages]);
   const pageTree = useMemo(() => buildPageTree(activePages), [activePages]);
-  const favoritePages = useMemo(() => pages.filter(p => p.isFavorite && !p.isDatabaseRow), [pages]);
+  const favoritePages = useMemo(() => pages.filter(p => !p.isArchived && p.isFavorite && !p.isDatabaseRow), [pages]);
 
   const handleBulkDelete = async () => {
     const idsToDelete = [...selectedPageIds];
@@ -160,10 +160,16 @@ function Sidebar() {
     }
   };
 
+  const dragStartRef = useRef<any>(null);
   useEffect(() => {
-    if (!dragStart) return;
+    dragStartRef.current = dragStart;
+  }, [dragStart]);
+  const hasActiveDrag = Boolean(dragStart);
 
-    let lastSelected = [];
+  useEffect(() => {
+    if (!hasActiveDrag) return;
+
+    let lastSelected: string[] = [];
 
     const handleMouseMove = (e) => {
       if ((e.buttons & 1) !== 1) {
@@ -171,16 +177,19 @@ function Sidebar() {
         return;
       }
 
-      if (!navRef.current) return;
+      if (!navRef.current || !dragStartRef.current) return;
 
+      const startState = dragStartRef.current;
       const currentX = e.clientX;
       const currentY = e.clientY;
 
-      if (!dragStart.isDragging && (Math.abs(currentX - dragStart.startX) > 5 || Math.abs(currentY - dragStart.startY) > 5)) {
-        setDragStart(prev => ({ ...prev, isDragging: true }));
+      if (!startState.isDragging && (Math.abs(currentX - startState.startX) > 5 || Math.abs(currentY - startState.startY) > 5)) {
+        const updated = { ...startState, isDragging: true };
+        dragStartRef.current = updated;
+        setDragStart(updated);
       }
 
-      if (!dragStart.isDragging) return;
+      if (!dragStartRef.current?.isDragging) return;
 
       const rect = navRef.current.getBoundingClientRect();
       const localX = currentX - rect.left + navRef.current.scrollLeft;
@@ -202,10 +211,10 @@ function Sidebar() {
 
       // Fast intersection logic using cached layout
       const selectionRect = {
-        left: Math.min(dragStart.startX, currentX),
-        right: Math.max(dragStart.startX, currentX),
-        top: Math.min(dragStart.startY, currentY),
-        bottom: Math.max(dragStart.startY, currentY),
+        left: Math.min(startState.startX, currentX),
+        right: Math.max(startState.startX, currentX),
+        top: Math.min(startState.startY, currentY),
+        bottom: Math.max(startState.startY, currentY),
       };
 
       const newSelected = cachedLayout.current
@@ -238,6 +247,7 @@ function Sidebar() {
 
     const cleanup = () => {
       stopAutoScroll();
+      dragStartRef.current = null;
       setDragStart(null);
       setDragCurrent(null);
       cachedLayout.current = [];
@@ -245,7 +255,7 @@ function Sidebar() {
 
     const handleMouseUp = (e) => {
       if (e.button === 0) {
-        if (dragStart.isDragging) {
+        if (dragStartRef.current?.isDragging) {
           window.__isDraggingSelection = true;
           setTimeout(() => { window.__isDraggingSelection = false; }, 100);
         }
@@ -261,18 +271,27 @@ function Sidebar() {
       window.removeEventListener('mouseup', handleMouseUp);
       stopAutoScroll();
     };
-  }, [dragStart, setSelectedPages]);
+  }, [hasActiveDrag, setSelectedPages]);
 
   // Global "Select All" shortcut
   useEffect(() => {
     const handleKeyDown = (e) => {
       // Cmd+A or Ctrl+A
       if ((e.metaKey || e.ctrlKey) && e.key === 'a') {
-        // Only if sidebar or search is active or generally when in sidebar context
-        if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA') return;
+        const active = document.activeElement as HTMLElement | null;
+        const tag = active?.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          active?.isContentEditable ||
+          active?.closest?.('.tiptap-editor')
+        ) {
+          return;
+        }
 
         e.preventDefault();
-        const allPageIds = pages.filter(p => !p.isArchived).map(p => p.id);
+        const allPageIds = pages.filter(p => !p.isArchived && !p.isDatabaseRow).map(p => p.id);
         selectAllPages(allPageIds);
         useUIStore.getState().addToast(`Selected all ${allPageIds.length} pages`, 'info');
       }
@@ -416,7 +435,7 @@ function Sidebar() {
             <div className="sidebar-bulk-sep" />
             <button
               onClick={() => {
-                const allPageIds = pages.filter(p => !p.isArchived).map(p => p.id);
+                const allPageIds = pages.filter(p => !p.isArchived && !p.isDatabaseRow).map(p => p.id);
                 selectAllPages(allPageIds);
               }}
               className="sidebar-bulk-text-btn"

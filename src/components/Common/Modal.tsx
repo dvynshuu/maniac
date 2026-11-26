@@ -6,7 +6,10 @@ export default function Modal({ title, onClose, onConfirm, confirmText = 'Save',
     
     useEffect(() => {
         const handleKeyDown = (e) => {
-            if (e.key === 'Escape') onClose();
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                onClose();
+            }
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
@@ -14,7 +17,7 @@ export default function Modal({ title, onClose, onConfirm, confirmText = 'Save',
 
     return createPortal(
         <div className="modal-overlay" onMouseDown={onClose}>
-            <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="modal" role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
                 <div className="modal-header">
                     <h3 className="modal-title">{title}</h3>
                     <button className="modal-close" onClick={onClose}>

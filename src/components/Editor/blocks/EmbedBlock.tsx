@@ -6,6 +6,7 @@ import {
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
 import { useBlockStore } from '../../../stores/blockStore';
 import { dispatch } from '../../../core/commandBus';
+import { sanitizeUrl } from '../../../utils/sanitizer';
 import '../../../styles/embedBlock.css';
 
 const WidgetBlock = lazy(() => import('./WidgetBlock'));
@@ -18,12 +19,14 @@ export function extractYouTubeId(url: string | null | undefined): string | null 
 }
 
 export default function EmbedBlock({ block }) {
-  const url = block.properties?.url || '';
+  const rawUrl = block.properties?.url || '';
+  const url = rawUrl ? sanitizeUrl(rawUrl) : '';
+  const safeUrl = url === '#' ? '' : url;
   const caption = block.properties?.caption || '';
   const storedType = block.properties?.embedType || 'generic';
   const width = block.properties?.width || '100%';
 
-  const engine = useEditorEngine();
+  const engine = useEditorEngine(block.pageId);
   const focusBlockId = useBlockStore((s) => s.focusBlockId);
 
   const [inputUrl, setInputUrl] = useState('');
@@ -36,6 +39,19 @@ export default function EmbedBlock({ block }) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [isResizing, setIsResizing] = useState(false);
   const resizeStartRef = useRef<{ startX: number; startY: number; startWidth: number; startHeight: number } | null>(null);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (caption) {
+      setCommentInput(caption);
+    }
+  }, [caption]);
+
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+    };
+  }, []);
 
   // If this block is a widget or widget selector, delegate to WidgetBlock
   const isWidgetBlock = ['countdown', 'pomodoro', 'progress_bar', 'widget'].includes(block.type);
@@ -47,16 +63,11 @@ export default function EmbedBlock({ block }) {
     );
   }
 
-  // Auto-detect type if generic URL matches YouTube
-  const effectiveType = (storedType === 'generic' && (url.includes('youtube.com') || url.includes('youtu.be'))) 
+  // Auto-detect type only if URL yields a valid YouTube video ID
+  const youtubeId = extractYouTubeId(safeUrl);
+  const effectiveType = (storedType === 'generic' && youtubeId) || (storedType === 'youtube' && youtubeId)
     ? 'youtube' 
-    : storedType;
-
-  useEffect(() => {
-    if (caption) {
-      setCommentInput(caption);
-    }
-  }, [caption]);
+    : 'generic';
 
   if (block._isDecrypting) {
     return (
@@ -78,14 +89,13 @@ export default function EmbedBlock({ block }) {
 
   const handleSubmitUrl = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const targetUrl = inputUrl.trim();
-    if (!targetUrl) return;
+    const rawTarget = inputUrl.trim();
+    if (!rawTarget) return;
+    const targetUrl = sanitizeUrl(rawTarget);
+    if (targetUrl === '#') return;
 
     setIsSubmitting(true);
-    let type = 'generic';
-    if (targetUrl.includes('youtube.com') || targetUrl.includes('youtu.be')) {
-      type = 'youtube';
-    }
+    const type = extractYouTubeId(targetUrl) ? 'youtube' : 'generic';
 
     await engine.updateBlock(block.id, {
       properties: {
@@ -167,9 +177,14 @@ export default function EmbedBlock({ block }) {
       }
     };
 
-    const handleMouseUp = async (upEvent: MouseEvent) => {
+    const cleanup = () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
+      resizeCleanupRef.current = null;
+    };
+
+    const handleMouseUp = async () => {
+      cleanup();
       setIsResizing(false);
 
       if (wrapperRef.current) {
@@ -183,15 +198,16 @@ export default function EmbedBlock({ block }) {
       }
     };
 
+    resizeCleanupRef.current = cleanup;
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
   };
 
   // 1. Populated URL Embed
-  if (url) {
-    let displayUrl = url;
+  if (safeUrl) {
+    let displayUrl = safeUrl;
     try {
-      const parsed = new URL(url);
+      const parsed = new URL(safeUrl);
       displayUrl = parsed.hostname;
     } catch {
       // ignore
@@ -215,7 +231,7 @@ export default function EmbedBlock({ block }) {
           </button>
 
           <a 
-            href={url} 
+            href={safeUrl} 
             target="_blank" 
             rel="noopener noreferrer" 
             className="block-embed-action-btn"
@@ -254,10 +270,10 @@ export default function EmbedBlock({ block }) {
         </div>
 
         <div className="block-embed-container">
-          {effectiveType === 'youtube' && (
+          {effectiveType === 'youtube' && youtubeId && (
             <iframe
               className="block-embed-iframe"
-              src={`https://www.youtube.com/embed/${extractYouTubeId(url)}?rel=0&modestbranding=1`}
+              src={`https://www.youtube.com/embed/${youtubeId}?rel=0&modestbranding=1`}
               title={caption || 'YouTube video'}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               sandbox="allow-scripts allow-same-origin allow-presentation"
@@ -269,7 +285,7 @@ export default function EmbedBlock({ block }) {
 
           {effectiveType === 'generic' && (
             <a
-              href={url}
+              href={safeUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="block-embed-link"
@@ -279,7 +295,7 @@ export default function EmbedBlock({ block }) {
                 <Globe size={18} />
               </div>
               <div className="block-embed-link-text">
-                <div className="block-embed-link-title">{caption || url}</div>
+                <div className="block-embed-link-title">{caption || safeUrl}</div>
                 <div className="block-embed-link-url">{displayUrl}</div>
               </div>
               <ExternalLink size={14} style={{ opacity: 0.5, marginLeft: '8px' }} />

@@ -12,6 +12,7 @@ const COMPACTION_THRESHOLD = 50;
 // Pending batched updates per page: pageId -> Uint8Array[]
 const _pendingBatchedUpdates = new Map();
 const _pendingBatchTimers = new Map();
+const _compactionTimers = new Map();
 const BATCH_INTERVAL_MS = 150;
 
 export function flushPendingUpdates(pageId) {
@@ -50,6 +51,12 @@ function evictOldestDocs(preservePageId) {
   for (const [pId, item] of entries) {
     if (_docs.size <= MAX_CACHED_DOCS) break;
     if (pId !== preservePageId) {
+      const compactTimer = _compactionTimers.get(pId);
+      if (compactTimer) {
+        clearTimeout(compactTimer);
+        _compactionTimers.delete(pId);
+      }
+      item.destroyed = true;
       flushPendingUpdates(pId);
       try {
         if (item.doc && typeof item.doc.destroy === 'function') {
@@ -127,12 +134,14 @@ export function getCrdtDoc(pageId) {
     lastAccessed: Date.now(),
     readyPromise,
     isReady: false,
+    destroyed: false,
   };
   _docs.set(pageId, docEntry);
   _updateCounts.set(pageId, 0);
 
   // Load existing updates from DB async
   db.crdt_updates.where('pageId').equals(pageId).sortBy('timestamp').then(updates => {
+    if (docEntry.destroyed) return;
     if (updates.length > 0) {
       doc.transact(() => {
         updates.forEach(u => {
@@ -145,7 +154,7 @@ export function getCrdtDoc(pageId) {
       }, 'local-db');
 
       // If updates have accumulated, compact in the background
-      if (updates.length >= COMPACTION_THRESHOLD) {
+      if (updates.length >= COMPACTION_THRESHOLD && !docEntry.destroyed) {
         compactCrdtUpdates(pageId, doc, updates);
       }
     }
@@ -158,7 +167,7 @@ export function getCrdtDoc(pageId) {
 
   // Listen for local changes to persist and broadcast
   doc.on('update', (update, origin) => {
-    if (origin === 'local-db' || origin === 'remote') return;
+    if (docEntry.destroyed || origin === 'local-db' || origin === 'remote') return;
     
     const count = (_updateCounts.get(pageId) || 0) + 1;
     _updateCounts.set(pageId, count);
@@ -177,9 +186,15 @@ export function getCrdtDoc(pageId) {
       _pendingBatchTimers.set(pageId, timer);
     }
 
-    if (count >= COMPACTION_THRESHOLD) {
-      // Defer compaction to not block typing
-      setTimeout(() => compactCrdtUpdates(pageId, doc), 2000);
+    if (count >= COMPACTION_THRESHOLD && !_compactionTimers.has(pageId)) {
+      // Debounce compaction once threshold is crossed instead of scheduling per keystroke
+      const compactTimer = setTimeout(() => {
+        _compactionTimers.delete(pageId);
+        if (!docEntry.destroyed) {
+          compactCrdtUpdates(pageId, doc);
+        }
+      }, 2000);
+      _compactionTimers.set(pageId, compactTimer);
     }
   });
 

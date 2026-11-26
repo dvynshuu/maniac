@@ -14,6 +14,7 @@ export interface CacheEntry {
   dependsOn: string[];
   computeFn: (...args: any[]) => any;
   maxAge: number;
+  lastArgs?: any[];
 }
 
 export interface DerivedCacheOptions {
@@ -50,7 +51,10 @@ export function createDerivedCache<T>(
     const entry = _caches.get(cacheId);
     if (!entry) return computeFn(...args);
 
-    let isValid = entry.value !== undefined;
+    let isValid = entry.value !== undefined &&
+      entry.lastArgs !== undefined &&
+      entry.lastArgs.length === args.length &&
+      args.every((arg, idx) => arg === entry.lastArgs![idx]);
 
     if (isValid) {
       for (const storeId of entry.dependsOn) {
@@ -70,6 +74,7 @@ export function createDerivedCache<T>(
 
     if (!isValid) {
       entry.value = computeFn(...args);
+      entry.lastArgs = args;
       entry.computedAt = Date.now();
       for (const storeId of entry.dependsOn) {
         entry.depVersions[storeId] = _storeVersions.get(storeId) || 0;

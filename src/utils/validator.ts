@@ -1,5 +1,6 @@
-import { sanitize, sanitizeObject } from './sanitizer';
+import { sanitize, sanitizeObject, sanitizeUrl } from './sanitizer';
 import { normalizeBlock, normalizePage } from '../core/model/schemas';
+import { SecurityService } from './securityService';
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 
@@ -20,11 +21,12 @@ function validatePage(page: any): Record<string, any> | null {
   if (!isValidString(page.id)) return null;
 
   const normalized = normalizePage(page);
+  const isEncrypted = !!normalized._isEncrypted || SecurityService.isEncrypted(normalized.title);
   return {
     ...normalized,
-    title: isValidString(normalized.title) ? sanitize(normalized.title) : '',
+    title: isValidString(normalized.title) ? (isEncrypted ? normalized.title : sanitize(normalized.title)) : '',
     icon: isValidString(normalized.icon) ? sanitize(normalized.icon) : '📝',
-    coverImage: isValidString(normalized.coverImage) ? sanitize(normalized.coverImage) : null,
+    coverImage: isValidString(normalized.coverImage) ? sanitizeUrl(normalized.coverImage) : null,
   };
 }
 
@@ -34,12 +36,16 @@ function validateBlock(block: any): Record<string, any> | null {
   if (!isValidString(block.pageId)) return null;
 
   const normalized = normalizeBlock(block, block.pageId);
-  const cleanProperties = sanitizeObject(normalized.properties) || {};
+  const isEncryptedContent = !!normalized._isEncrypted || SecurityService.isEncrypted(normalized.content);
+  const isEncryptedProps = !!normalized._isEncrypted || SecurityService.isEncrypted(normalized.properties);
+  const cleanProperties = isEncryptedProps
+    ? normalized.properties
+    : (sanitizeObject(normalized.properties) || {});
 
   return {
     ...normalized,
     type: isValidString(normalized.type) ? sanitize(normalized.type) : 'text',
-    content: isValidString(normalized.content) ? sanitize(normalized.content) : '',
+    content: isValidString(normalized.content) ? (isEncryptedContent ? normalized.content : sanitize(normalized.content)) : '',
     properties: cleanProperties,
   };
 }
@@ -68,7 +74,7 @@ function validateTrackerEntry(entry: any): Record<string, any> | null {
   return {
     id: entry.id,
     trackerId: entry.trackerId,
-    data: (entry.data && typeof entry.data === 'object') ? entry.data : {},
+    data: (entry.data && typeof entry.data === 'object' && !Array.isArray(entry.data)) ? sanitizeObject(entry.data) : {},
     createdAt: isValidNumber(entry.createdAt) ? entry.createdAt : Date.now(),
     updatedAt: isValidNumber(entry.updatedAt) ? entry.updatedAt : Date.now(),
   };
@@ -88,15 +94,24 @@ function validateDatabaseRow(row: any): Record<string, any> | null {
 function validateDatabaseCell(cell: any): Record<string, any> | null {
   if (!cell || typeof cell !== 'object') return null;
   if (!isValidString(cell.id)) return null;
+  const isEncrypted = isValidBoolean(cell._isEncrypted) ? cell._isEncrypted : false;
+  let safeValue = cell.value !== undefined ? cell.value : null;
+  if (!isEncrypted && safeValue !== null) {
+    if (typeof safeValue === 'string') {
+      safeValue = SecurityService.isEncrypted(safeValue) ? safeValue : sanitize(safeValue);
+    } else if (typeof safeValue === 'object') {
+      safeValue = sanitizeObject(safeValue);
+    }
+  }
   return {
     id: cell.id,
     rowId: isValidString(cell.rowId) ? cell.rowId : '',
     propertyId: isValidString(cell.propertyId) ? cell.propertyId : '',
     blockId: isValidString(cell.blockId) ? cell.blockId : '',
-    value: cell.value !== undefined ? cell.value : null,
+    value: safeValue,
     createdAt: isValidNumber(cell.createdAt) ? cell.createdAt : Date.now(),
     updatedAt: isValidNumber(cell.updatedAt) ? cell.updatedAt : Date.now(),
-    _isEncrypted: isValidBoolean(cell._isEncrypted) ? cell._isEncrypted : false,
+    _isEncrypted: isEncrypted,
   };
 }
 
@@ -126,9 +141,15 @@ export function validateBackupData(file: { size: number; name?: string }, data: 
   }
 
   const MAX_RECORDS = 50000;
-  if (
-    (data.pages?.length || 0) + (data.blocks?.length || 0) + (data.trackers?.length || 0) > MAX_RECORDS
-  ) {
+  const totalRecords =
+    (Array.isArray(data.pages) ? data.pages.length : 0) +
+    (Array.isArray(data.blocks) ? data.blocks.length : 0) +
+    (Array.isArray(data.databaseRows) ? data.databaseRows.length : 0) +
+    (Array.isArray(data.databaseCells) ? data.databaseCells.length : 0) +
+    (Array.isArray(data.trackers) ? data.trackers.length : 0) +
+    (Array.isArray(data.entries) ? data.entries.length : 0) +
+    (Array.isArray(data.blobs) ? data.blobs.length : 0);
+  if (totalRecords > MAX_RECORDS) {
     throw new Error(`Payload exceeds maximum record limit of ${MAX_RECORDS}.`);
   }
 

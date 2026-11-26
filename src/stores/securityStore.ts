@@ -27,12 +27,52 @@ export const useSecurityStore = create<SecurityStore>((set) => ({
   }),
   
   lock: () => {
-    // Purge in-memory decrypted stores for zero-knowledge safety
+    // Purge in-memory decrypted stores and cached blob URLs for zero-knowledge safety
     import('./blockStore').then(({ useBlockStore }) => {
-      useBlockStore.setState({ blockMap: {}, blockOrder: [], focusBlockId: null });
+      useBlockStore.setState(s => ({
+        blockMap: {},
+        blocks: {},
+        blockOrder: [],
+        focusBlockId: null,
+        prewarmedBlockId: null,
+        lastLoadId: (s.lastLoadId || 0) + 1,
+      }));
+    }).catch(() => {});
+    import('./pageStore').then(({ usePageStore }) => {
+      usePageStore.setState(s => ({
+        pages: [],
+        archivedPages: [],
+        currentPageId: null,
+        lastLoadId: (s.lastLoadId || 0) + 1,
+      }));
     }).catch(() => {});
     import('./databaseStore').then(({ useDatabaseStore }) => {
       useDatabaseStore.setState({ databases: {} });
+    }).catch(() => {});
+    import('./intelligenceStore').then(({ useIntelligenceStore }) => {
+      useIntelligenceStore.setState({
+        nextActions: [],
+        forgetting: { stalePages: [], abandonedTodos: [] },
+        weeklyFocus: null,
+        flashcards: [],
+      });
+    }).catch(() => {});
+    import('./backlinkStore').then(({ useBacklinkStore }) => {
+      useBacklinkStore.setState({
+        forwardLinks: {},
+        backwardLinks: {},
+        backlinkDetails: {},
+      });
+    }).catch(() => {});
+    import('./trackerStore').then(({ useTrackerStore }) => {
+      useTrackerStore.setState({
+        trackers: [],
+        entries: [],
+        currentTrackerId: null,
+      });
+    }).catch(() => {});
+    import('../utils/blobService').then(({ revokeAllBlobUrls }) => {
+      revokeAllBlobUrls();
     }).catch(() => {});
     set({ derivedKey: null, hmacKey: null, isLocked: true });
   },

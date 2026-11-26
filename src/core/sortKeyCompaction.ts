@@ -119,7 +119,7 @@ async function compactPage(pageId: string): Promise<{ compacted: boolean; pageId
       let mapChanged = false;
       for (const u of updates) {
         if (newBlockMap[u.id]) {
-          newBlockMap[u.id] = { ...newBlockMap[u.id], sortOrder: u.sortOrder };
+          newBlockMap[u.id] = { ...newBlockMap[u.id], sortOrder: u.sortOrder, orderKey: u.sortOrder };
           mapChanged = true;
         }
       }
@@ -196,6 +196,7 @@ async function compactPages(): Promise<{ compacted: boolean; count: number } | n
 // ─── Background Compaction Runner ───────────────────────────────
 
 let _compactionTimer: any = null;
+let _bootTimer: any = null;
 let _running = false;
 
 /**
@@ -256,7 +257,10 @@ export function startCompaction(): void {
   if (_compactionTimer) return;
   
   // Run once after a delay (let the app finish initial boot)
-  setTimeout(scheduleIdleCompaction, 15000);
+  _bootTimer = setTimeout(() => {
+    _bootTimer = null;
+    scheduleIdleCompaction();
+  }, 15000);
 
   _compactionTimer = setInterval(scheduleIdleCompaction, COMPACTION_INTERVAL);
 }
@@ -265,6 +269,10 @@ export function startCompaction(): void {
  * Stop background compaction.
  */
 export function stopCompaction(): void {
+  if (_bootTimer) {
+    clearTimeout(_bootTimer);
+    _bootTimer = null;
+  }
   if (_compactionTimer) {
     clearInterval(_compactionTimer);
     _compactionTimer = null;

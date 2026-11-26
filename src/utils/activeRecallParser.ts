@@ -45,27 +45,44 @@ export function extractClozesFromText(rawText: string): ExtractedCloze[] {
   const text = rawText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
   const clozes: ExtractedCloze[] = [];
 
-  // Match {{c1::answer::hint}}, {{c1::answer}}, or {{answer}}
-  const clozeRegex = /\{\{(?:c(\d+)::)?([^}:]+?)(?:::([^}]+?))?\}\}/g;
+  // Match {{c1::answer::hint}}, {{c1::answer}}, or {{answer}}, allowing single colons inside answers
+  const clozeRegex = /\{\{(?:c(\d+)::)?((?:[^}:]|:(?!:))+?)(?:::([^}]+?))?\}\}/g;
+  const matches: Array<{ fullMatch: string; index: number; answer: string; hint: string; start: number; end: number }> = [];
   let match;
 
   while ((match = clozeRegex.exec(text)) !== null) {
-    const fullMatch = match[0];
-    const index = match[1] ? parseInt(match[1], 10) : 1;
     const answer = (match[2] || '').trim();
-    const hint = (match[3] || '').trim();
-
     if (!answer) continue;
+    matches.push({
+      fullMatch: match[0],
+      index: match[1] ? parseInt(match[1], 10) : 1,
+      answer,
+      hint: (match[3] || '').trim(),
+      start: match.index,
+      end: match.index + match[0].length,
+    });
+  }
 
-    const maskLabel = hint ? `[ ... (${hint}) ]` : '[ ... ]';
-    const maskedText = text.replace(fullMatch, maskLabel);
+  for (const m of matches) {
+    const maskLabel = m.hint ? `[ ... (${m.hint}) ]` : '[ ... ]';
+    // Build masked text with this cloze masked and other clozes unwrapped to plain answers
+    let maskedText = '';
+    let cursor = 0;
+    for (const other of matches) {
+      maskedText += text.slice(cursor, other.start);
+      maskedText += other === m ? maskLabel : other.answer;
+      cursor = other.end;
+    }
+    maskedText += text.slice(cursor);
+
+    const fullText = text.replace(clozeRegex, (_full, _idx, ans) => (ans || '').trim());
 
     clozes.push({
-      index,
-      answer,
-      hint: hint || undefined,
+      index: m.index,
+      answer: m.answer,
+      hint: m.hint || undefined,
       masked: maskedText,
-      full: text
+      full: fullText
     });
   }
 
@@ -77,31 +94,35 @@ export function extractClozesFromText(rawText: string): ExtractedCloze[] {
  * Matches:
  *  - ">> Question :: Answer"
  *  - ">> Question? Answer"
- *  - "Q: Question\nA: Answer"
  */
 export function extractQAFromText(rawText: string): ExtractedQA[] {
   if (!rawText) return [];
-  const text = rawText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const withNewlines = rawText
+    .replace(/<\/?(?:p|div|li|br|h[1-6])[^>]*>/gi, '\n')
+    .replace(/<[^>]*>/g, ' ');
+  const lines = withNewlines.split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const qas: ExtractedQA[] = [];
 
-  // Match >> Question :: Answer
-  const arrowRegex = />>\s*(.+?)\s*::\s*(.+)/g;
-  let match;
-  while ((match = arrowRegex.exec(text)) !== null) {
-    const question = match[1].trim();
-    const answer = match[2].trim();
-    if (question && answer) {
-      qas.push({ question, answer });
+  for (const line of lines) {
+    // Match >> Question :: Answer
+    const arrowMatch = line.match(/>>\s*(.+?)\s*::\s*(.+)$/);
+    if (arrowMatch) {
+      const question = arrowMatch[1].trim();
+      const answer = arrowMatch[2].trim();
+      if (question && answer) {
+        qas.push({ question, answer });
+      }
+      continue;
     }
-  }
 
-  // Match >> Question? Answer
-  const questionMarkRegex = />>\s*([^?]+?\?)\s*([^\n\r]+)/g;
-  while ((match = questionMarkRegex.exec(text)) !== null) {
-    const question = match[1].trim();
-    const answer = match[2].trim();
-    if (question && answer && !qas.some(q => q.question === question)) {
-      qas.push({ question, answer });
+    // Match >> Question? Answer (only when :: syntax is not present)
+    const questionMarkMatch = line.match(/>>\s*([^?]+?\?)\s+(.+)$/);
+    if (questionMarkMatch) {
+      const question = questionMarkMatch[1].trim();
+      const answer = questionMarkMatch[2].trim();
+      if (question && answer && !qas.some(q => q.question === question)) {
+        qas.push({ question, answer });
+      }
     }
   }
 

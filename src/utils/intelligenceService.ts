@@ -10,10 +10,13 @@ import {
 interface IntelligenceCache {
   nextActions: any[] | null;
   nextActionsTimestamp: number;
+  nextActionsKeyed: boolean | null;
   forgetting: any | null;
   forgettingTimestamp: number;
+  forgettingKeyed: boolean | null;
   weeklyFocus: any | null;
   weeklyFocusTimestamp: number;
+  weeklyFocusKeyed: boolean | null;
   knowledgeVelocity: any | null;
   velocityTimestamp: number;
 }
@@ -21,10 +24,13 @@ interface IntelligenceCache {
 let _intelligenceCache: IntelligenceCache = {
   nextActions: null,
   nextActionsTimestamp: 0,
+  nextActionsKeyed: null,
   forgetting: null,
   forgettingTimestamp: 0,
+  forgettingKeyed: null,
   weeklyFocus: null,
   weeklyFocusTimestamp: 0,
+  weeklyFocusKeyed: null,
   knowledgeVelocity: null,
   velocityTimestamp: 0,
 };
@@ -35,10 +41,13 @@ export class IntelligenceService {
     _intelligenceCache = {
       nextActions: null,
       nextActionsTimestamp: 0,
+      nextActionsKeyed: null,
       forgetting: null,
       forgettingTimestamp: 0,
+      forgettingKeyed: null,
       weeklyFocus: null,
       weeklyFocusTimestamp: 0,
+      weeklyFocusKeyed: null,
       knowledgeVelocity: null,
       velocityTimestamp: 0,
     };
@@ -46,16 +55,20 @@ export class IntelligenceService {
 
   static async getNextActions(key: CryptoKey | null): Promise<any[]> {
     const now = Date.now();
-    if (_intelligenceCache.nextActions && (now - _intelligenceCache.nextActionsTimestamp < CACHE_TTL)) {
+    const isKeyed = Boolean(key);
+    if (
+      _intelligenceCache.nextActions &&
+      _intelligenceCache.nextActionsKeyed === isKeyed &&
+      (now - _intelligenceCache.nextActionsTimestamp < CACHE_TTL)
+    ) {
       return _intelligenceCache.nextActions;
     }
 
-    const todos = await db.blocks
+    const todosAll = await db.blocks
       .where('type')
       .equals('todo')
-      .reverse()
-      .limit(30)
-      .sortBy('updatedAt');
+      .toArray();
+    todosAll.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 
     const decryptTodo = async (todo: any, k: CryptoKey | null) => {
       let props = todo.properties || {};
@@ -72,24 +85,33 @@ export class IntelligenceService {
       return { ...todo, properties: props, content };
     };
 
-    const decrypted = key ? await batchDecrypt(todos, key, decryptTodo, 15) : todos;
-    const result = await workerScoreNextActions(decrypted);
+    const decrypted = key
+      ? await batchDecrypt(todosAll.slice(0, 60), key, decryptTodo, 15)
+      : todosAll.filter(t => !t.properties?.checked).slice(0, 30);
+    const activeTodos = decrypted.filter(t => !t.properties?.checked).slice(0, 30);
+    const result = await workerScoreNextActions(activeTodos);
 
     _intelligenceCache.nextActions = result;
     _intelligenceCache.nextActionsTimestamp = now;
+    _intelligenceCache.nextActionsKeyed = isKeyed;
     return result;
   }
 
   static async getForgetting(key: CryptoKey | null): Promise<any> {
     const now = Date.now();
-    if (_intelligenceCache.forgetting && (now - _intelligenceCache.forgettingTimestamp < CACHE_TTL)) {
+    const isKeyed = Boolean(key);
+    if (
+      _intelligenceCache.forgetting &&
+      _intelligenceCache.forgettingKeyed === isKeyed &&
+      (now - _intelligenceCache.forgettingTimestamp < CACHE_TTL)
+    ) {
       return _intelligenceCache.forgetting;
     }
 
     const weekAgo = now - (7 * 24 * 60 * 60 * 1000);
 
     const stalePages = await db.pages
-      .filter(p => ((p.lastViewedAt || p.updatedAt) ?? 0) < weekAgo)
+      .filter(p => !p.isArchived && !p.isDatabaseRow && ((p.lastViewedAt || p.updatedAt) ?? 0) < weekAgo)
       .limit(10)
       .toArray();
 
@@ -135,12 +157,18 @@ export class IntelligenceService {
 
     _intelligenceCache.forgetting = result;
     _intelligenceCache.forgettingTimestamp = now;
+    _intelligenceCache.forgettingKeyed = isKeyed;
     return result;
   }
 
   static async getWeeklyFocus(key: CryptoKey | null): Promise<any> {
     const now = Date.now();
-    if (_intelligenceCache.weeklyFocus && (now - _intelligenceCache.weeklyFocusTimestamp < CACHE_TTL)) {
+    const isKeyed = Boolean(key);
+    if (
+      _intelligenceCache.weeklyFocus &&
+      _intelligenceCache.weeklyFocusKeyed === isKeyed &&
+      (now - _intelligenceCache.weeklyFocusTimestamp < CACHE_TTL)
+    ) {
       return _intelligenceCache.weeklyFocus;
     }
 
@@ -149,13 +177,12 @@ export class IntelligenceService {
     const recentPages = await db.pages
       .where('updatedAt')
       .above(weekAgo)
-      .limit(20)
+      .filter(p => !p.isArchived && !p.isDatabaseRow)
       .toArray();
 
     const recentEntries = await db.tracker_entries
       .where('createdAt')
       .above(weekAgo)
-      .limit(50)
       .toArray();
 
     const decryptPage = async (page: any, k: CryptoKey | null) => {
@@ -185,6 +212,7 @@ export class IntelligenceService {
     };
     _intelligenceCache.weeklyFocus = result;
     _intelligenceCache.weeklyFocusTimestamp = now;
+    _intelligenceCache.weeklyFocusKeyed = isKeyed;
     return result;
   }
 

@@ -1005,8 +1005,8 @@ export default function LandingPage() {
             </div>
 
             <div className="faq-grid">
-              <details className="faq-item" open={activeFaq === 0} onClick={(e) => { e.preventDefault(); toggleFaq(0); }}>
-                <summary className="faq-summary">
+              <details className="faq-item" open={activeFaq === 0}>
+                <summary className="faq-summary" onClick={(e) => { e.preventDefault(); toggleFaq(0); }}>
                   <span>What is MANIAC?</span>
                   <ChevronDown size={18} style={{ transform: activeFaq === 0 ? 'rotate(180deg)' : 'none', transition: 'transform var(--transition-fast)' }} />
                 </summary>
@@ -1015,8 +1015,8 @@ export default function LandingPage() {
                 </div>
               </details>
 
-              <details className="faq-item" open={activeFaq === 1} onClick={(e) => { e.preventDefault(); toggleFaq(1); }}>
-                <summary className="faq-summary">
+              <details className="faq-item" open={activeFaq === 1}>
+                <summary className="faq-summary" onClick={(e) => { e.preventDefault(); toggleFaq(1); }}>
                   <span>Where is my data stored?</span>
                   <ChevronDown size={18} style={{ transform: activeFaq === 1 ? 'rotate(180deg)' : 'none', transition: 'transform var(--transition-fast)' }} />
                 </summary>
@@ -1025,8 +1025,8 @@ export default function LandingPage() {
                 </div>
               </details>
 
-              <details className="faq-item" open={activeFaq === 2} onClick={(e) => { e.preventDefault(); toggleFaq(2); }}>
-                <summary className="faq-summary">
+              <details className="faq-item" open={activeFaq === 2}>
+                <summary className="faq-summary" onClick={(e) => { e.preventDefault(); toggleFaq(2); }}>
                   <span>Does MANIAC work completely offline?</span>
                   <ChevronDown size={18} style={{ transform: activeFaq === 2 ? 'rotate(180deg)' : 'none', transition: 'transform var(--transition-fast)' }} />
                 </summary>
@@ -1035,8 +1035,8 @@ export default function LandingPage() {
                 </div>
               </details>
 
-              <details className="faq-item" open={activeFaq === 3} onClick={(e) => { e.preventDefault(); toggleFaq(3); }}>
-                <summary className="faq-summary">
+              <details className="faq-item" open={activeFaq === 3}>
+                <summary className="faq-summary" onClick={(e) => { e.preventDefault(); toggleFaq(3); }}>
                   <span>Can I import my workspace from Notion?</span>
                   <ChevronDown size={18} style={{ transform: activeFaq === 3 ? 'rotate(180deg)' : 'none', transition: 'transform var(--transition-fast)' }} />
                 </summary>
@@ -1045,8 +1045,8 @@ export default function LandingPage() {
                 </div>
               </details>
 
-              <details className="faq-item" open={activeFaq === 4} onClick={(e) => { e.preventDefault(); toggleFaq(4); }}>
-                <summary className="faq-summary">
+              <details className="faq-item" open={activeFaq === 4}>
+                <summary className="faq-summary" onClick={(e) => { e.preventDefault(); toggleFaq(4); }}>
                   <span>How does the Active Recall system work?</span>
                   <ChevronDown size={18} style={{ transform: activeFaq === 4 ? 'rotate(180deg)' : 'none', transition: 'transform var(--transition-fast)' }} />
                 </summary>
@@ -1055,13 +1055,13 @@ export default function LandingPage() {
                 </div>
               </details>
 
-              <details className="faq-item" open={activeFaq === 5} onClick={(e) => { e.preventDefault(); toggleFaq(5); }}>
-                <summary className="faq-summary">
+              <details className="faq-item" open={activeFaq === 5}>
+                <summary className="faq-summary" onClick={(e) => { e.preventDefault(); toggleFaq(5); }}>
                   <span>How does MANIAC integrate into a mindful productivity workflow?</span>
                   <ChevronDown size={18} style={{ transform: activeFaq === 5 ? 'rotate(180deg)' : 'none', transition: 'transform var(--transition-fast)' }} />
                 </summary>
                 <div className="faq-content">
-                  Sustainable deep work requires balancing structured execution with internal mental clarity. While MANIAC serves as your local-first engine for relational databases, markdown documentation, and active recall, we recommend separating daily work tracking from emotional reflection. Many knowledge workers pair MANIAC with <a href="https://getrealign.in/" target="_blank" rel="noopener" className="faq-inline-link">ReAlign</a> (an evidence-informed, zero-knowledge emotional wellness and journaling platform) to untangle racing thoughts and build cognitive resilience without compromising on privacy.
+                  Sustainable deep work requires balancing structured execution with internal mental clarity. While MANIAC serves as your local-first engine for relational databases, markdown documentation, and active recall, we recommend separating daily work tracking from emotional reflection. Many knowledge workers pair MANIAC with <a href="https://getrealign.in/" target="_blank" rel="noopener noreferrer" className="faq-inline-link">ReAlign</a> (an evidence-informed, zero-knowledge emotional wellness and journaling platform) to untangle racing thoughts and build cognitive resilience without compromising on privacy.
                 </div>
               </details>
             </div>

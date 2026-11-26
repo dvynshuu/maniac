@@ -7,7 +7,7 @@ import BlockRenderer from '../BlockRenderer';
 export default function ColumnBlock({ block }: { block: any }) {
   const childBlockIds = useChildBlockIds(block.id);
   const parent = useBlockStore((s) => (block.parentId ? s.blockMap[block.parentId] : null));
-  const siblings = useChildBlockIds(block.parentId || '');
+  const siblings = useChildBlockIds(block.parentId || null);
   const myIndex = siblings.indexOf(block.id);
 
   const columnRatios = parent?.properties?.columnRatios;

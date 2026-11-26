@@ -3,9 +3,10 @@ import { useBlockStore } from '../../../stores/blockStore';
 import { Image as ImageIcon } from 'lucide-react';
 import { storeBlob, loadBlobUrl, isBlobRef } from '../../../utils/blobService';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
+import { sanitizeUrl } from '../../../utils/sanitizer';
 
 export default function ImageBlock({ block }) {
-  const engine = useEditorEngine();
+  const engine = useEditorEngine(block.pageId);
   const [renderUrl, setRenderUrl] = useState(null);
   const [caption, setCaption] = useState(block.properties?.caption || '');
   const fileInputRef = useRef(null);
@@ -36,7 +37,8 @@ export default function ImageBlock({ block }) {
         if (!cancelled) setRenderUrl(url);
       });
     } else {
-      setRenderUrl(ref);
+      const safe = sanitizeUrl(ref);
+      setRenderUrl(safe === '#' ? null : safe);
     }
 
     return () => { cancelled = true; };
@@ -80,21 +82,13 @@ export default function ImageBlock({ block }) {
   const wrapperRef = useRef(null);
   const [isResizing, setIsResizing] = useState(false);
   const resizeStartRef = useRef(null);
+  const resizeCleanupRef = useRef(null);
 
-  const startResizing = (e, direction) => {
-    e.preventDefault();
-    e.stopPropagation();
-    
-    setIsResizing(true);
-    resizeStartRef.current = {
-      x: e.clientX,
-      width: wrapperRef.current?.offsetWidth || 0,
-      direction
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
     };
-
-    window.addEventListener('mousemove', handleResizing);
-    window.addEventListener('mouseup', stopResizing);
-  };
+  }, []);
 
   const handleResizing = (e) => {
     if (!resizeStartRef.current || !wrapperRef.current) return;
@@ -112,8 +106,7 @@ export default function ImageBlock({ block }) {
 
   const stopResizing = () => {
     setIsResizing(false);
-    window.removeEventListener('mousemove', handleResizing);
-    window.removeEventListener('mouseup', stopResizing);
+    resizeCleanupRef.current?.();
 
     if (wrapperRef.current) {
       const parentWidth = wrapperRef.current.parentElement?.offsetWidth || 800;
@@ -125,6 +118,28 @@ export default function ImageBlock({ block }) {
     }
     
     resizeStartRef.current = null;
+  };
+
+  const startResizing = (e, direction) => {
+    e.preventDefault();
+    e.stopPropagation();
+    resizeCleanupRef.current?.();
+    
+    setIsResizing(true);
+    resizeStartRef.current = {
+      x: e.clientX,
+      width: wrapperRef.current?.offsetWidth || 0,
+      direction
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('mousemove', handleResizing);
+      window.removeEventListener('mouseup', stopResizing);
+      resizeCleanupRef.current = null;
+    };
+    resizeCleanupRef.current = cleanup;
+    window.addEventListener('mousemove', handleResizing);
+    window.addEventListener('mouseup', stopResizing);
   };
 
   if (renderUrl) {
