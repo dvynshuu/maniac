@@ -30,6 +30,7 @@ export const EntityType = Object.freeze({
   TRACKER: 'tracker',
   TRACKER_ENTRY: 'tracker_entry',
   DATABASE_ROW: 'database_row',
+  DATABASE_CELL: 'database_cell',
 } as const);
 
 export type EntityTypeValue = typeof EntityType[keyof typeof EntityType];

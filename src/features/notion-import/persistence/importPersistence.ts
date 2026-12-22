@@ -5,7 +5,10 @@
  * inside an atomic Dexie transaction with chunked streaming to prevent UI lockup.
  */
 
-import { db } from '../../../db/database.js';
+import { db, extractWords } from '../../../db/database.js';
+import { useSecurityStore } from '../../../stores/securityStore';
+import { SecurityService } from '../../../utils/securityService';
+import { encryptBlobTransferable } from '../../../utils/cryptoWorker';
 
 const yieldToMain = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -45,82 +48,141 @@ export async function persistImportModel(model: any, onProgress: (progress?: any
 
   const now = Date.now();
 
-  // Prepare pages according to Maniac's v12 schema
-  const dbPages = pages.map(p => ({
-    id: p.id,
-    workspaceId: 'local',
-    parentId: p.parentId,
-    title: p.title || 'Untitled',
-    icon: p.icon || '📄',
-    coverImage: p.coverImage || null,
-    fullWidth: false,
-    sortOrder: p.sortOrder || 'a',
-    orderKey: p.orderKey || 'a',
-    isArchived: false,
-    createdBy: 'notion-importer',
-    createdAt: now,
-    updatedAt: now,
-    lastViewedAt: now,
-    version: '1',
-    actorId: 'notion-importer',
-    updatedLogical: 1,
-    ...(p.isDatabaseRow ? { isDatabaseRow: true, databaseBlockId: p.databaseBlockId } : {}),
+  const { derivedKey, hmacKey } = useSecurityStore.getState();
+
+  // Prepare pages according to Maniac's v12 schema (encrypted when vault key is active)
+  const dbPages = await Promise.all(pages.map(async (p: any) => {
+    let title = p.title || 'Untitled';
+    if (derivedKey && typeof title === 'string' && title.length > 0 && !SecurityService.isEncrypted(title)) {
+      title = await SecurityService.encrypt(title, derivedKey);
+    }
+    return {
+      id: p.id,
+      workspaceId: 'local',
+      parentId: p.parentId,
+      title,
+      icon: p.icon || '📄',
+      coverImage: p.coverImage || null,
+      fullWidth: false,
+      sortOrder: p.sortOrder || 'a',
+      orderKey: p.orderKey || 'a',
+      isArchived: false,
+      createdBy: 'notion-importer',
+      createdAt: now,
+      updatedAt: now,
+      lastViewedAt: now,
+      version: 1,
+      actorId: 'notion-importer',
+      updatedLogical: 1,
+      ...(derivedKey ? { _isEncrypted: true } : {}),
+      ...(p.isDatabaseRow ? { isDatabaseRow: true, databaseBlockId: p.databaseBlockId } : {}),
+    };
   }));
 
-  // Prepare blocks according to Maniac's v12 schema
-  const dbBlocks = blocks.map(b => ({
-    id: b.id,
-    pageId: b.pageId,
-    parentId: b.parentId || null,
-    type: b.type || 'text',
-    content: b.content || '',
-    properties: b.properties || {},
-    richText: b.richText || (b.content ? [{ type: 'text', text: b.content }] : []),
-    sortOrder: b.sortOrder || 'a',
-    orderKey: b.orderKey || 'a',
-    version: b.version || '1',
-    actorId: 'notion-importer',
-    updatedLogical: 1,
-    createdAt: b.createdAt || now,
-    updatedAt: b.updatedAt || now,
-    words: b.words || 0,
+  // Prepare blocks according to Maniac's v12 schema (encrypted + HMAC blind index when vault key is active)
+  const dbBlocks = await Promise.all(blocks.map(async (b: any) => {
+    const rawContent = b.content || '';
+    const rawProps = b.properties || {};
+    const rawRichText = b.richText || (rawContent ? [{ type: 'text', text: rawContent }] : []);
+    let content: any = rawContent;
+    let properties: any = rawProps;
+    let richText: any = rawRichText;
+    let words: string[] = Array.isArray(b.words) ? b.words : extractWords(rawContent);
+
+    if (derivedKey) {
+      if (hmacKey) {
+        const plainWords = extractWords(rawContent);
+        const hashed = await Promise.all(plainWords.map(w => SecurityService.hmacWord(w, hmacKey)));
+        words = hashed.filter(Boolean);
+      } else {
+        words = [];
+      }
+      if (typeof rawContent === 'string' && rawContent.length > 0 && !SecurityService.isEncrypted(rawContent)) {
+        content = await SecurityService.encrypt(rawContent, derivedKey);
+      }
+      if (typeof rawProps === 'object' && rawProps !== null) {
+        properties = await SecurityService.encrypt(JSON.stringify(rawProps), derivedKey);
+      }
+      if (Array.isArray(rawRichText) && rawRichText.length > 0) {
+        richText = await SecurityService.encrypt(JSON.stringify(rawRichText), derivedKey);
+      }
+    }
+
+    return {
+      id: b.id,
+      pageId: b.pageId,
+      parentId: b.parentId || null,
+      type: b.type || 'text',
+      content,
+      properties,
+      richText,
+      sortOrder: b.sortOrder || 'a',
+      orderKey: b.orderKey || 'a',
+      version: typeof b.version === 'number' ? b.version : 1,
+      actorId: 'notion-importer',
+      updatedLogical: 1,
+      createdAt: b.createdAt || now,
+      updatedAt: b.updatedAt || now,
+      words,
+      ...(derivedKey ? { _isEncrypted: true } : {}),
+    };
   }));
 
   // Prepare database rows
-  const dbRows = databaseRows.map(r => ({
+  const dbRows = databaseRows.map((r: any) => ({
     id: r.id,
     blockId: r.blockId,
     createdAt: r.createdAt || now,
     updatedAt: r.updatedAt || now,
   }));
 
-  // Prepare database cells
-  const dbCells = databaseCells.map(c => ({
-    id: c.id,
-    rowId: c.rowId,
-    blockId: c.blockId,
-    propertyId: c.propertyId,
-    value: c.value,
-    createdAt: c.createdAt || now,
-    updatedAt: c.updatedAt || now,
+  // Prepare database cells (encrypted when vault key is active)
+  const dbCells = await Promise.all(databaseCells.map(async (c: any) => {
+    let value: any = c.value;
+    if (derivedKey && value !== undefined) {
+      value = await SecurityService.encrypt(JSON.stringify(value), derivedKey);
+    }
+    return {
+      id: c.id,
+      rowId: c.rowId,
+      blockId: c.blockId,
+      propertyId: c.propertyId,
+      value,
+      createdAt: c.createdAt || now,
+      updatedAt: c.updatedAt || now,
+      ...(derivedKey ? { _isEncrypted: true } : {}),
+    };
   }));
 
-  // Prepare blobs with zero-copy buffer handling
-  const dbBlobs = assets.map(a => {
+  // Prepare blobs with zero-copy buffer handling (encrypted when vault key is active)
+  const dbBlobs = await Promise.all(assets.map(async (a: any) => {
     let finalBlob = a.blob;
     if (typeof ArrayBuffer !== 'undefined' && a.blob instanceof ArrayBuffer) {
       finalBlob = new Blob([new Uint8Array(a.blob)], { type: a.mimeType || 'application/octet-stream' });
     } else if (typeof Uint8Array !== 'undefined' && a.blob instanceof Uint8Array) {
       finalBlob = new Blob([a.blob], { type: a.mimeType || 'application/octet-stream' });
     }
+    const size = a.size || finalBlob?.size || 0;
+    if (derivedKey && finalBlob) {
+      const enc = await encryptBlobTransferable(finalBlob, derivedKey);
+      return {
+        hash: a.hash,
+        blob: new Blob([enc.buffer], { type: 'application/octet-stream' }),
+        iv: Array.from(enc.iv),
+        _isEncrypted: true,
+        mimeType: a.mimeType,
+        size,
+        createdAt: now,
+      };
+    }
     return {
       hash: a.hash,
       blob: finalBlob,
       mimeType: a.mimeType,
-      size: a.size || finalBlob?.size || 0,
+      size,
       createdAt: now,
     };
-  });
+  }));
 
   // Execute within atomic readwrite transaction
   await db.transaction('rw', [db.pages, db.blocks, db.database_rows, db.database_cells, db.blobs], async () => {

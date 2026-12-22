@@ -15,6 +15,7 @@ import { ensureDefaults } from './schemaRegistry';
 import { useBlockStore } from '../stores/blockStore';
 import { usePageStore } from '../stores/pageStore';
 import { useUIStore } from '../stores/uiStore';
+import { useBacklinkStore } from '../stores/backlinkStore';
 import { SecurityService } from '../utils/securityService';
 import { useSecurityStore } from '../stores/securityStore';
 
@@ -25,7 +26,7 @@ import { useSecurityStore } from '../stores/securityStore';
 // ═══════════════════════════════════════════════════════════════
 
 registerHandler('block/create', async (payload) => {
-  const { id, pageId, type = 'text', afterBlockId = null, content = '', properties = {}, parentId } = payload;
+  const { id, pageId, type = 'text', afterBlockId = null, content = '', properties = {}, richText, parentId } = payload;
   const store = useBlockStore.getState();
   const { blockMap, blockOrder } = store;
 
@@ -61,20 +62,30 @@ registerHandler('block/create', async (payload) => {
     ...(id ? { id } : {}),
     content: safeContent,
     properties: safeProperties,
+    ...(Array.isArray(richText) ? { richText } : {}),
     sortOrder,
     parentId: resolvedParentId,
   });
 
-  // Optimistic update
-  const newBlockMap = { ...store.blockMap, [block.id]: block };
-  const newBlockOrder = [...store.blockOrder, block.id];
-  newBlockOrder.sort((a, b) => compareSortOrder(newBlockMap[a]?.sortOrder, newBlockMap[b]?.sortOrder));
+  // Optimistic update (only mutate live blockStore when targeting the active page)
+  const activePageId =
+    usePageStore.getState().currentPageId ??
+    (blockOrder.length > 0 ? blockMap[blockOrder[0]]?.pageId : null);
+  const isOnActivePage = !activePageId || block.pageId === activePageId;
 
-  useBlockStore.setState({
-    blockMap: newBlockMap,
-    blockOrder: newBlockOrder,
-    focusBlockId: block.id,
-  });
+  if (isOnActivePage) {
+    const newBlockMap = { ...store.blockMap, [block.id]: block };
+    const newBlockOrder = store.blockOrder.includes(block.id)
+      ? [...store.blockOrder]
+      : [...store.blockOrder, block.id];
+    newBlockOrder.sort((a, b) => compareSortOrder(newBlockMap[a]?.sortOrder, newBlockMap[b]?.sortOrder));
+
+    useBlockStore.setState({
+      blockMap: newBlockMap,
+      blockOrder: newBlockOrder,
+      focusBlockId: block.id,
+    });
+  }
 
   useUIStore.getState().updateOnboarding('blocksCreated');
 
@@ -130,11 +141,14 @@ registerHandler('block/update', async (payload) => {
     prevPayload[k] = currentBlock[k];
   }
   prevPayload.updatedAt = currentBlock.updatedAt;
+  prevPayload.version = currentBlock.version;
+  prevPayload.orderKey = currentBlock.orderKey;
+  prevPayload.updatedLogical = currentBlock.updatedLogical;
 
   const nextVersion = (currentBlock.version || 0) + 1;
   const sortOrder = safeUpdates.sortOrder || currentBlock.sortOrder;
 
-  // Optimistic update
+  // Optimistic update (guard against injecting off-page DB fallback blocks into active pageStore)
   const mergedBlock = { 
     ...currentBlock, 
     ...safeUpdates, 
@@ -147,11 +161,18 @@ registerHandler('block/update', async (payload) => {
     updatedLogical: now,
     updatedAt: now 
   };
-  useBlockStore.setState(s => ({
-    blockMap: { ...s.blockMap, [blockId]: mergedBlock },
-  }));
-
-  // Removed direct DB write and encryption to defer to persistenceWorker
+  const activePageId = usePageStore.getState().currentPageId;
+  const existsInStore = Boolean(useBlockStore.getState().blockMap[blockId]);
+  if (existsInStore || !activePageId || mergedBlock.pageId === activePageId) {
+    useBlockStore.setState(s => {
+      const nextMap = { ...s.blockMap, [blockId]: mergedBlock };
+      const sortChanged = safeUpdates.sortOrder !== undefined && safeUpdates.sortOrder !== currentBlock.sortOrder;
+      const nextOrder = sortChanged
+        ? [...s.blockOrder].sort((a, b) => compareSortOrder(nextMap[a]?.sortOrder, nextMap[b]?.sortOrder))
+        : s.blockOrder;
+      return { blockMap: nextMap, blockOrder: nextOrder };
+    });
+  }
 
   // Operation log
   const opPayload = {
@@ -164,7 +185,10 @@ registerHandler('block/update', async (payload) => {
     updatedAt: now
   };
   const op = createOp(EntityType.BLOCK, blockId, OpType.UPDATE, opPayload, prevPayload);
-  const inverseOp = createOp(EntityType.BLOCK, blockId, OpType.UPDATE, prevPayload, opPayload);
+  const inverseOp: any = createOp(EntityType.BLOCK, blockId, OpType.UPDATE, prevPayload, opPayload);
+  if (safeUpdates.properties !== undefined) {
+    inverseOp.meta = { ...(inverseOp.meta || {}), replaceProperties: true };
+  }
 
   return { ops: [op], inverseOps: [inverseOp] };
 });
@@ -185,6 +209,7 @@ registerHandler('block/delete', async (payload) => {
   const newFocus = blockIndex > 0 ? blockOrder[blockIndex - 1] : null;
 
   useBlockStore.setState({ blockMap: newBlockMap, blockOrder: newBlockOrder, focusBlockId: newFocus });
+  try { useBacklinkStore.getState().removeBlockLinks(blockId); } catch { /* ignore */ }
 
   // DB delete deferred to persistenceWorker
 
@@ -199,18 +224,23 @@ registerHandler('block/reorder', async (payload) => {
   const { blockId, direction } = payload;
   const store = useBlockStore.getState();
   const { blockMap, blockOrder } = store;
-  const index = blockOrder.indexOf(blockId);
+  const current = blockMap[blockId];
+  if (!current) return null;
+
+  // Scope reorder strictly to siblings sharing the same parentId
+  const parentId = current.parentId || null;
+  const siblings = blockOrder.filter(id => (blockMap[id]?.parentId || null) === parentId);
+  const index = siblings.indexOf(blockId);
 
   if (direction === 'up' && index <= 0) return null;
-  if (direction === 'down' && (index === -1 || index >= blockOrder.length - 1)) return null;
+  if (direction === 'down' && (index === -1 || index >= siblings.length - 1)) return null;
 
-  const current = blockMap[blockId];
   const neighborIndex = direction === 'up' ? index - 1 : index + 1;
   const beyondIndex = direction === 'up' ? index - 2 : index + 2;
 
-  const neighborBlock = blockMap[blockOrder[neighborIndex]];
-  const beyondSort = beyondIndex >= 0 && beyondIndex < blockOrder.length
-    ? blockMap[blockOrder[beyondIndex]]?.sortOrder
+  const neighborBlock = blockMap[siblings[neighborIndex]];
+  const beyondSort = beyondIndex >= 0 && beyondIndex < siblings.length
+    ? blockMap[siblings[beyondIndex]]?.sortOrder
     : null;
 
   const newSortOrder = direction === 'up'
@@ -319,12 +349,12 @@ registerHandler('block/move', async (payload) => {
     updatedAt: now 
   };
 
-  // Optimistic update
+  // Optimistic update using latest store entry to avoid clobbering concurrent edits
   useBlockStore.setState(s => {
-    const updatedBlock = { ...block, ...updates };
+    const latest = s.blockMap[blockId] || block;
+    const updatedBlock = { ...latest, ...updates };
     const newMap = { ...s.blockMap, [blockId]: updatedBlock };
     const newOrder = [...s.blockOrder].filter(id => id !== blockId);
-    // Find insertion index in sorted order
     let insertIdx = newOrder.findIndex(id => compareSortOrder(newMap[id]?.sortOrder, sortOrder) > 0);
     if (insertIdx === -1) newOrder.push(blockId);
     else newOrder.splice(insertIdx, 0, blockId);
@@ -423,7 +453,7 @@ registerHandler('page/update', async (payload) => {
       const dbData = dbStore.getDatabaseData(page.databaseBlockId);
       const titleProp = dbData?.schema?.[0];
       if (titleProp) {
-        dbStore.updateCellImmediate(page.databaseBlockId, pageId, titleProp.id, updates.title);
+        dbStore.updateCellImmediate(page.databaseBlockId, pageId, titleProp.id, updates.title, { skipPageSync: true });
       }
     } catch (err) {
       console.error('Failed to sync row title to database cell:', err);
@@ -442,19 +472,34 @@ registerHandler('page/archive', async (payload) => {
   const page = store.pages.find(p => p.id === pageId);
   if (!page) return null;
 
+  // Cascade archive to descendant pages (cycle-safe)
+  const visited = new Set<string>();
+  const collectIds = (parentId: string): string[] => {
+    if (visited.has(parentId)) return [];
+    visited.add(parentId);
+    const children = store.pages.filter(p => p.parentId === parentId);
+    let ids = [parentId];
+    for (const child of children) {
+      ids = [...ids, ...collectIds(child.id)];
+    }
+    return ids;
+  };
+  const idsToArchive = collectIds(pageId);
+  const idSet = new Set(idsToArchive);
   const now = Date.now();
-  const archivedPage = { ...page, isArchived: true, updatedAt: now };
+  const targets = store.pages.filter(p => idSet.has(p.id));
+  const archivedPagesBatch = targets.map(p => ({ ...p, isArchived: true, updatedAt: now }));
 
   usePageStore.setState(s => ({
-    pages: s.pages.filter(p => p.id !== pageId),
-    archivedPages: [...s.archivedPages, archivedPage],
-    currentPageId: s.currentPageId === pageId ? null : s.currentPageId,
+    pages: s.pages.filter(p => !idSet.has(p.id)),
+    archivedPages: [...s.archivedPages, ...archivedPagesBatch],
+    currentPageId: idSet.has(s.currentPageId || '') ? null : s.currentPageId,
   }));
 
-  const op = createOp(EntityType.PAGE, pageId, OpType.UPDATE, { isArchived: true, updatedAt: now }, { isArchived: false, updatedAt: page.updatedAt });
-  const inverseOp = createOp(EntityType.PAGE, pageId, OpType.UPDATE, { isArchived: false, updatedAt: page.updatedAt }, { isArchived: true, updatedAt: now });
+  const ops = targets.map(p => createOp(EntityType.PAGE, p.id, OpType.UPDATE, { isArchived: true, updatedAt: now }, { isArchived: false, updatedAt: p.updatedAt }));
+  const inverseOps = targets.map(p => createOp(EntityType.PAGE, p.id, OpType.UPDATE, { isArchived: false, updatedAt: p.updatedAt }, { isArchived: true, updatedAt: now }));
 
-  return { ops: [op], inverseOps: [inverseOp], returnValue: archivedPage };
+  return { ops, inverseOps, returnValue: archivedPagesBatch[0] };
 });
 
 registerHandler('page/restore', async (payload) => {
@@ -483,6 +528,21 @@ registerHandler('page/move', async (payload) => {
   const store = usePageStore.getState();
   const page = store.pages.find(p => p.id === pageId);
   if (!page || pageId === newParentId) return null;
+
+  // Cycle detection: block moving a page under any of its own descendants
+  if (newParentId) {
+    let cursor: string | null | undefined = newParentId;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor)) {
+      if (cursor === pageId) {
+        console.warn('[page/move] Blocked cyclic move:', pageId, '->', newParentId);
+        return null;
+      }
+      seen.add(cursor);
+      const ancestor = store.pages.find(p => p.id === cursor) || store.archivedPages.find(p => p.id === cursor);
+      cursor = ancestor?.parentId || null;
+    }
+  }
 
   const prevParentId = page.parentId;
   const now = Date.now();
@@ -594,6 +654,10 @@ registerHandler('page/delete', async (payload) => {
     currentPageId: idSet.has(s.currentPageId || '') ? null : s.currentPageId,
   }));
 
+  for (const bId of blocksById.keys()) {
+    try { useBacklinkStore.getState().removeBlockLinks(bId); } catch { /* ignore */ }
+  }
+
   // Operations for all deleted pages
   const ops = idsToDelete.map(id => createOp(EntityType.PAGE, id, OpType.DELETE, null, null));
   const inverseOps = [
@@ -602,6 +666,101 @@ registerHandler('page/delete', async (payload) => {
   ];
 
   return { ops, inverseOps, returnValue: { ids: idsToDelete, pages: pagesBackup } };
+});
+
+// ═══════════════════════════════════════════════════════════════
+// DATABASE & TRACKER HANDLERS
+// ═══════════════════════════════════════════════════════════════
+
+registerHandler('database/addRow', async (payload) => {
+  const { blockId, row, cells = [] } = payload;
+  if (!blockId || !row?.id) return null;
+
+  const rowRecord = { id: row.id, blockId, createdAt: row.createdAt, updatedAt: row.updatedAt };
+  const ops = [
+    createOp(EntityType.DATABASE_ROW, row.id, OpType.CREATE, rowRecord, null, { blockId }),
+    ...cells.map((c: any) => createOp(EntityType.DATABASE_CELL, c.id, OpType.CREATE, c, null, { blockId, rowId: row.id, propertyId: c.propertyId })),
+  ];
+  const inverseOps = [
+    createOp(EntityType.DATABASE_ROW, row.id, OpType.DELETE, { blockId }, row, { blockId }),
+  ];
+  return { ops, inverseOps, returnValue: row };
+});
+
+registerHandler('database/deleteRow', async (payload) => {
+  const { blockId, row } = payload;
+  if (!blockId || !row?.id) return null;
+
+  const cellOps = Object.entries(row.values || {}).map(([propertyId, value]) => {
+    const cell = { id: `${row.id}_${propertyId}`, rowId: row.id, blockId, propertyId, value, createdAt: row.createdAt || Date.now(), updatedAt: Date.now() };
+    return createOp(EntityType.DATABASE_CELL, cell.id, OpType.CREATE, cell, null, { blockId, rowId: row.id, propertyId });
+  });
+  const op = createOp(EntityType.DATABASE_ROW, row.id, OpType.DELETE, { blockId }, row, { blockId });
+  const inverseOps = [
+    createOp(EntityType.DATABASE_ROW, row.id, OpType.CREATE, { id: row.id, blockId, createdAt: row.createdAt, updatedAt: row.updatedAt, values: row.values }, null, { blockId }),
+    ...cellOps,
+  ];
+  return { ops: [op], inverseOps };
+});
+
+registerHandler('database/updateCell', async (payload) => {
+  const { blockId, rowId, propertyId, value, prevValue, updatedAt } = payload;
+  if (!blockId || !rowId || !propertyId) return null;
+  const cellId = `${rowId}_${propertyId}`;
+  const now = updatedAt || Date.now();
+  const nextCell = { id: cellId, rowId, blockId, propertyId, value, createdAt: now, updatedAt: now };
+  const prevCell = { id: cellId, rowId, blockId, propertyId, value: prevValue, createdAt: now, updatedAt: now };
+  const op = createOp(EntityType.DATABASE_CELL, cellId, OpType.UPDATE, nextCell, prevCell, { blockId, rowId, propertyId });
+  const inverseOp = createOp(EntityType.DATABASE_CELL, cellId, OpType.UPDATE, prevCell, nextCell, { blockId, rowId, propertyId });
+  return { ops: [op], inverseOps: [inverseOp] };
+});
+
+registerHandler('tracker/add', async (payload) => {
+  const { tracker } = payload;
+  if (!tracker?.id) return null;
+  const op = createOp(EntityType.TRACKER, tracker.id, OpType.CREATE, tracker, null);
+  const inverseOp = createOp(EntityType.TRACKER, tracker.id, OpType.DELETE, null, tracker);
+  return { ops: [op], inverseOps: [inverseOp], returnValue: tracker };
+});
+
+registerHandler('tracker/update', async (payload) => {
+  const { trackerId, updates, prev } = payload;
+  if (!trackerId) return null;
+  const op = createOp(EntityType.TRACKER, trackerId, OpType.UPDATE, { id: trackerId, ...updates }, prev ? { id: trackerId, ...prev } : null);
+  const inverseOp = prev ? createOp(EntityType.TRACKER, trackerId, OpType.UPDATE, { id: trackerId, ...prev }, { id: trackerId, ...updates }) : null;
+  return { ops: [op], inverseOps: inverseOp ? [inverseOp] : [] };
+});
+
+registerHandler('tracker/delete', async (payload) => {
+  const { trackerId, prev } = payload;
+  if (!trackerId) return null;
+  const op = createOp(EntityType.TRACKER, trackerId, OpType.DELETE, null, prev || null);
+  const inverseOp = prev ? createOp(EntityType.TRACKER, trackerId, OpType.CREATE, prev, null) : null;
+  return { ops: [op], inverseOps: inverseOp ? [inverseOp] : [] };
+});
+
+registerHandler('tracker/addEntry', async (payload) => {
+  const { entry } = payload;
+  if (!entry?.id) return null;
+  const op = createOp(EntityType.TRACKER_ENTRY, entry.id, OpType.CREATE, entry, null);
+  const inverseOp = createOp(EntityType.TRACKER_ENTRY, entry.id, OpType.DELETE, null, entry);
+  return { ops: [op], inverseOps: [inverseOp], returnValue: entry };
+});
+
+registerHandler('tracker/updateEntry', async (payload) => {
+  const { entryId, entry, prev } = payload;
+  if (!entryId || !entry) return null;
+  const op = createOp(EntityType.TRACKER_ENTRY, entryId, OpType.UPDATE, entry, prev || null);
+  const inverseOp = prev ? createOp(EntityType.TRACKER_ENTRY, entryId, OpType.UPDATE, prev, entry) : null;
+  return { ops: [op], inverseOps: inverseOp ? [inverseOp] : [] };
+});
+
+registerHandler('tracker/deleteEntry', async (payload) => {
+  const { entryId, prev } = payload;
+  if (!entryId) return null;
+  const op = createOp(EntityType.TRACKER_ENTRY, entryId, OpType.DELETE, null, prev || null);
+  const inverseOp = prev ? createOp(EntityType.TRACKER_ENTRY, entryId, OpType.CREATE, prev, null) : null;
+  return { ops: [op], inverseOps: inverseOp ? [inverseOp] : [] };
 });
 
 // ═══════════════════════════════════════════════════════════════

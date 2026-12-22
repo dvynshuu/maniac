@@ -4,6 +4,7 @@ import { createTracker, createTrackerEntry, createTrackerField } from '../utils/
 import { useUIStore } from './uiStore';
 import { useSecurityStore } from './securityStore';
 import { SecurityService } from '../utils/securityService';
+import { dispatch } from '../core/commandBus';
 import { Tracker, TrackerEntry, TrackerField } from '../types/tracker';
 
 let _entriesLoadId = 0;
@@ -113,6 +114,7 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
     const dbTracker = await encryptTrackerForDB(tracker);
     await db.trackers.add(dbTracker);
     await get().loadTrackers();
+    dispatch({ type: 'tracker/add', payload: { tracker } }).catch(() => {});
     useUIStore.getState().updateOnboarding('trackersAdded');
     return tracker;
   },
@@ -125,12 +127,16 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
     const dbTracker = await encryptTrackerForDB(merged);
     await db.trackers.put(dbTracker);
     await get().loadTrackers();
+    dispatch({ type: 'tracker/update', payload: { trackerId: id, updates: merged, prev: current } }).catch(() => {});
   },
 
   deleteTracker: async (id) => {
+    const raw = await db.trackers.get(id);
+    const prev = raw ? await decryptTrackerFromDB(raw) : null;
     await db.tracker_entries.where('trackerId').equals(id).delete();
     await db.trackers.delete(id);
     await get().loadTrackers();
+    dispatch({ type: 'tracker/delete', payload: { trackerId: id, prev } }).catch(() => {});
   },
 
   addField: async (trackerId, fieldOverrides = {}) => {
@@ -177,11 +183,13 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
     
     const dbEntry = await encryptEntryForDB(entry);
     await db.tracker_entries.add(dbEntry);
+    dispatch({ type: 'tracker/addEntry', payload: { entry } }).catch(() => {});
     return entry;
   },
 
   updateEntry: async (entryId, data) => {
     const now = Date.now();
+    const prevEntry = get().entries.find(e => e.id === entryId) || null;
     // Optimistic update
     set(s => ({
       entries: s.entries.map(e => 
@@ -196,23 +204,33 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
       const raw = await db.tracker_entries.get(entryId);
       if (!raw) return;
       const entry = await decryptEntryFromDB(raw);
-      const dbEntry = await encryptEntryForDB({
+      const mergedEntry = {
         ...entry,
         data: { ...entry.data, ...data },
         updatedAt: now,
-      });
+      };
+      const dbEntry = await encryptEntryForDB(mergedEntry);
       await db.tracker_entries.put(dbEntry);
-    }).catch(err => console.error('[trackerStore] updateEntry failed:', err));
+      dispatch({ type: 'tracker/updateEntry', payload: { entryId, entry: mergedEntry, prev: prevEntry || entry } }).catch(() => {});
+    })
+      .catch(err => console.error('[trackerStore] updateEntry failed:', err))
+      .finally(() => {
+        if (_pendingEntryUpdates.get(entryId) === nextOp) {
+          _pendingEntryUpdates.delete(entryId);
+        }
+      });
     _pendingEntryUpdates.set(entryId, nextOp);
     await nextOp;
   },
 
   deleteEntry: async (entryId) => {
+    const prevEntry = get().entries.find(e => e.id === entryId) || null;
     // Optimistic update
     set(s => ({
       entries: s.entries.filter(e => e.id !== entryId)
     }));
     
     await db.tracker_entries.delete(entryId);
+    dispatch({ type: 'tracker/deleteEntry', payload: { entryId, prev: prevEntry } }).catch(() => {});
   },
 }));

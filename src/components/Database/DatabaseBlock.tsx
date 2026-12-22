@@ -20,6 +20,7 @@ import { createId } from '../../utils/helpers';
 import { PROPERTY_TYPES } from '../../utils/constants';
 import { db } from '../../db/database';
 import { SecurityService } from '../../utils/securityService';
+import { resolveBlockProperties } from '../../utils/vaultMigration';
 import { useSecurityStore } from '../../stores/securityStore';
 import { useEditorEngine } from '../../hooks/useEditorEngine';
 import PageEditor from '../Editor/PageEditor';
@@ -80,11 +81,12 @@ const DataRow = memo<DataRowProps>(({ row, schema, blockId, activeCell, editingC
 });
 
 export default function DatabaseBlock({ block }) {
+  const linkedId = block.properties?.databaseId || block.properties?.sourceDatabaseId || null;
   const isLinked = Boolean(
     block.type === 'linked_database' ||
-    (block.properties?.databaseId && block.properties.databaseId !== block.id)
+    (linkedId && linkedId !== block.id)
   );
-  const targetDbId = block.properties?.databaseId || block.id;
+  const targetDbId = linkedId || block.id;
 
   const dbData = useDatabaseStore(s => s.databases[targetDbId]);
   const initializeDatabase = useDatabaseStore(s => s.initializeDatabase);
@@ -175,9 +177,41 @@ export default function DatabaseBlock({ block }) {
 
   const navigate = useNavigate();
 
-  // Find all available databases in workspace for linked view picker
+  // Find all available databases across the ENTIRE workspace (active page + Dexie) for linked view picker
   const allBlocks = useBlockStore(s => s.blockMap);
   const allLoadedDbs = useDatabaseStore(s => s.databases);
+  const [remoteDatabases, setRemoteDatabases] = useState<{ id: string; title: string; rowCount: number }[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadWorkspaceDatabases = async () => {
+      try {
+        const key = useSecurityStore.getState().derivedKey;
+        const dbBlocks = await db.blocks.where('type').equals('database').toArray();
+        const rowsCounts = await Promise.all(
+          dbBlocks.map(b => db.database_rows.where('blockId').equals(b.id).count().catch(() => 0))
+        );
+        const mapped = await Promise.all(dbBlocks.map(async (b: any, i: number) => {
+          let title = b.content || '';
+          if (b._isEncrypted && key && typeof title === 'string' && SecurityService.isEncrypted(title)) {
+            try { title = (await SecurityService.decrypt(title, key)) ?? ''; } catch { title = ''; }
+          }
+          const props = await resolveBlockProperties(b, key);
+          return {
+            id: b.id,
+            title: title || props?.schema?.[0]?.name || `Database (${b.id.slice(0, 6)})`,
+            rowCount: rowsCounts[i] || 0,
+          };
+        }));
+        if (!cancelled) setRemoteDatabases(mapped);
+      } catch {
+        // Fallback silently to in-memory databases
+      }
+    };
+    loadWorkspaceDatabases();
+    return () => { cancelled = true; };
+  }, [showDbPicker]);
+
   const availableDatabases = useMemo(() => {
     const list: { id: string; title: string; rowCount: number }[] = [];
     const seenIds = new Set<string>();
@@ -194,6 +228,16 @@ export default function DatabaseBlock({ block }) {
       }
     });
 
+    remoteDatabases.forEach(rd => {
+      if (rd.id !== block.id && !seenIds.has(rd.id)) {
+        seenIds.add(rd.id);
+        list.push({
+          ...rd,
+          rowCount: allLoadedDbs[rd.id]?.rows?.length ?? rd.rowCount,
+        });
+      }
+    });
+
     Object.keys(allLoadedDbs).forEach(dbId => {
       if (dbId !== block.id && !seenIds.has(dbId)) {
         seenIds.add(dbId);
@@ -206,7 +250,7 @@ export default function DatabaseBlock({ block }) {
     });
 
     return list;
-  }, [allBlocks, allLoadedDbs, block.id]);
+  }, [allBlocks, remoteDatabases, allLoadedDbs, block.id]);
 
   const sourceBlock = useBlockStore(s => s.blockMap[targetDbId]);
   const sourceTitle = sourceBlock?.content || dbData?.schema?.[0]?.name || `Database (${targetDbId.slice(0, 6)})`;

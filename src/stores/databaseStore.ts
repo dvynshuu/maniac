@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { db } from '../db/database';
 import { useBlockStore } from './blockStore';
 import { SecurityService } from '../utils/securityService';
+import { resolveBlockProperties } from '../utils/vaultMigration';
 import { useSecurityStore } from './securityStore';
 import { createProperty, createDatabaseRow, createId, debounce } from '../utils/helpers';
 import { dispatch } from '../core/commandBus';
@@ -30,7 +31,7 @@ export interface DatabaseStore {
   reorderProperties: (blockId: string, sourceIndex: number, destinationIndex: number) => Promise<void>;
   addRow: (blockId: string, overrides?: any) => Promise<DatabaseRow>;
   updateCell: (blockId: string, rowId: string, propertyId: string, value: any) => void;
-  updateCellImmediate: (blockId: string, rowId: string, propertyId: string, value: any) => Promise<void>;
+  updateCellImmediate: (blockId: string, rowId: string, propertyId: string, value: any, options?: { skipPageSync?: boolean }) => Promise<void>;
   deleteRow: (blockId: string, rowId: string) => Promise<void>;
   duplicateRow: (blockId: string, rowId: string) => Promise<void>;
 }
@@ -69,18 +70,7 @@ const syncReciprocalRelation = async (blockId: string, rowId: string, propertyId
     } else {
       const dbBlock = await db.blocks.get(relatedDatabaseId);
       if (dbBlock) {
-        let props: any = dbBlock.properties;
-        const key = useSecurityStore.getState().derivedKey;
-        if (dbBlock._isEncrypted && key && typeof props === 'string' && SecurityService.isEncrypted(props)) {
-          try {
-            const dec = await SecurityService.decrypt(props, key);
-            props = dec ? JSON.parse(dec) : {};
-          } catch {
-            props = {};
-          }
-        } else if (typeof props === 'string') {
-          try { props = JSON.parse(props); } catch { props = {}; }
-        }
+        const props = await resolveBlockProperties(dbBlock, useSecurityStore.getState().derivedKey);
         targetSchema = props?.schema || [];
       }
     }
@@ -399,7 +389,10 @@ export const useDatabaseStore = create<DatabaseStore>((set, get) => ({
         schema = block.properties?.schema || [];
       } else {
         const dbBlock = await db.blocks.get(blockId);
-        schema = dbBlock?.properties?.schema || [];
+        if (dbBlock) {
+          const props = await resolveBlockProperties(dbBlock, useSecurityStore.getState().derivedKey);
+          schema = Array.isArray(props.schema) ? props.schema : [];
+        }
       }
     }
     const newSchema = [...schema, property];
@@ -483,6 +476,9 @@ export const useDatabaseStore = create<DatabaseStore>((set, get) => ({
         await db.database_rows.add(rowToInsert);
       }
 
+      // Dispatch through CommandBus for undo/redo, opLog, and cross-tab sync
+      dispatch({ type: 'database/addRow', payload: { blockId, row: newRow, cells: cellsToInsert } }).catch(() => {});
+
       return newRow;
     } catch (error) {
       console.error('[databaseStore] Failed to add row:', error);
@@ -531,7 +527,12 @@ export const useDatabaseStore = create<DatabaseStore>((set, get) => ({
       const nextWrite = prevWrite
         .then(() => encryptCellForDB(cell))
         .then(encryptedCell => db.database_cells.put(encryptedCell))
-        .catch(err => console.error('[databaseStore] Failed to persist cell update:', err));
+        .catch(err => console.error('[databaseStore] Failed to persist cell update:', err))
+        .finally(() => {
+          if (pendingCellWrites.get(cellKey) === nextWrite) {
+            pendingCellWrites.delete(cellKey);
+          }
+        });
       pendingCellWrites.set(cellKey, nextWrite);
 
       // Reciprocal sync
@@ -539,7 +540,7 @@ export const useDatabaseStore = create<DatabaseStore>((set, get) => ({
     }
   },
 
-  updateCellImmediate: async (blockId, rowId, propertyId, value) => {
+  updateCellImmediate: async (blockId, rowId, propertyId, value, options) => {
     const { rows } = get().getDatabaseData(blockId);
     const oldRow = rows.find(r => r.id === rowId);
     const oldValue = oldRow ? oldRow.values?.[propertyId] : null;
@@ -559,9 +560,9 @@ export const useDatabaseStore = create<DatabaseStore>((set, get) => ({
 
     get()._updateLocal(blockId, { rows: newRows });
 
-    // Sync title cell changes to corresponding page in pageStore
+    // Sync title cell changes to corresponding page in pageStore (unless triggered BY page/update)
     const { schema } = get().getDatabaseData(blockId);
-    if (schema.length > 0 && schema[0].id === propertyId) {
+    if (!options?.skipPageSync && schema.length > 0 && schema[0].id === propertyId) {
       try {
         const { usePageStore } = await import('./pageStore');
         const store = usePageStore.getState();
@@ -576,9 +577,26 @@ export const useDatabaseStore = create<DatabaseStore>((set, get) => ({
 
     if (updatedRow) {
       const targetRow = updatedRow as DatabaseRow;
-      const cell = { id: `${rowId}_${propertyId}`, rowId, blockId, propertyId, value, createdAt: Date.now(), updatedAt: targetRow.updatedAt };
-      const encryptedCell = await encryptCellForDB(cell);
-      await db.database_cells.put(encryptedCell);
+      const cellKey = `${rowId}_${propertyId}`;
+      const cell = { id: cellKey, rowId, blockId, propertyId, value, createdAt: Date.now(), updatedAt: targetRow.updatedAt };
+      // Serialize with pendingCellWrites so older debounced writes cannot overwrite newer immediate writes
+      const prevWrite = pendingCellWrites.get(cellKey) || Promise.resolve();
+      const nextWrite = prevWrite
+        .then(() => encryptCellForDB(cell))
+        .then(encryptedCell => db.database_cells.put(encryptedCell))
+        .finally(() => {
+          if (pendingCellWrites.get(cellKey) === nextWrite) {
+            pendingCellWrites.delete(cellKey);
+          }
+        });
+      pendingCellWrites.set(cellKey, nextWrite);
+      await nextWrite;
+
+      // Record undoable CommandBus operation & cross-tab broadcast
+      dispatch({
+        type: 'database/updateCell',
+        payload: { blockId, rowId, propertyId, value, prevValue: oldValue, updatedAt: targetRow.updatedAt }
+      }).catch(() => {});
 
       // Reciprocal sync
       await syncReciprocalRelation(blockId, rowId, propertyId, value, oldValue);
@@ -587,11 +605,16 @@ export const useDatabaseStore = create<DatabaseStore>((set, get) => ({
 
   deleteRow: async (blockId, rowId) => {
     const { rows } = get().getDatabaseData(blockId);
+    const deletedRow = rows.find(r => r.id === rowId);
     const newRows = rows.filter(r => r.id !== rowId);
 
     get()._updateLocal(blockId, { rows: newRows });
     await db.database_rows.delete(rowId);
     await db.database_cells.where('rowId').equals(rowId).delete();
+
+    if (deletedRow) {
+      dispatch({ type: 'database/deleteRow', payload: { blockId, row: deletedRow } }).catch(() => {});
+    }
 
     // Delete corresponding page record & its blocks
     try {

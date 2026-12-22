@@ -1,9 +1,13 @@
 import { createId, createPage, createBlock } from './helpers';
-import { db } from '../db/database';
+import { db, extractWords } from '../db/database';
 import { usePageStore } from '../stores/pageStore';
+import { useSecurityStore } from '../stores/securityStore';
+import { SecurityService } from './securityService';
 import { sanitize, sanitizeObject, sanitizeUrl } from './sanitizer';
 import { generateEvenKeys } from '../core/sortKeyCompaction';
 import type { Page } from '../types';
+
+const MAX_DECOMPRESSED_BYTES = 5 * 1024 * 1024; // 5MB cap against decompression bombs
 
 export interface SnapshotPayload {
   title: string;
@@ -107,8 +111,28 @@ export async function decompressSnapshot(encodedString: string | null | undefine
 
       const stream = new Blob([bytes]).stream();
       const decompressedStream = stream.pipeThrough(new DecompressionStream('gzip'));
-      const response = new Response(decompressedStream);
-      const text = await response.text();
+      const reader = decompressedStream.getReader();
+      const chunks: Uint8Array[] = [];
+      let totalBytes = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_DECOMPRESSED_BYTES) {
+            await reader.cancel();
+            throw new Error('Decompressed snapshot exceeds maximum allowed size (5MB).');
+          }
+          chunks.push(value);
+        }
+      }
+      const combined = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      const text = new TextDecoder().decode(combined);
       return sanitizeSnapshot(JSON.parse(text));
     }
 
@@ -196,9 +220,28 @@ export async function cloneSnapshotToWorkspace(snapshot: SnapshotPayload): Promi
     });
   });
 
-  await db.pages.put(newPage);
-  if (newBlocks.length > 0) {
-    await db.blocks.bulkPut(newBlocks);
+  const { derivedKey, hmacKey } = useSecurityStore.getState();
+
+  let pageToPut: any = newPage;
+  let blocksToPut: any[] = newBlocks;
+  if (derivedKey) {
+    const encTitle = newPage.title ? await SecurityService.encrypt(newPage.title, derivedKey) : newPage.title;
+    pageToPut = { ...newPage, title: encTitle, _isEncrypted: true };
+    blocksToPut = await Promise.all(newBlocks.map(async (blk: any) => {
+      const words = hmacKey
+        ? (await Promise.all(extractWords(blk.content).map(w => SecurityService.hmacWord(w, hmacKey)))).filter(Boolean)
+        : [];
+      const content = blk.content ? await SecurityService.encrypt(blk.content, derivedKey) : blk.content;
+      const properties = blk.properties && typeof blk.properties === 'object'
+        ? await SecurityService.encrypt(JSON.stringify(blk.properties), derivedKey)
+        : blk.properties;
+      return { ...blk, content, properties, words, _isEncrypted: true };
+    }));
+  }
+
+  await db.pages.put(pageToPut);
+  if (blocksToPut.length > 0) {
+    await db.blocks.bulkPut(blocksToPut);
   }
 
   const pageStore = usePageStore.getState();

@@ -156,10 +156,16 @@ export function applyFilters(rows, filters, schema) {
           const filterNum = Number(f.value);
           return !isNaN(numVal) && !isNaN(filterNum) && numVal < filterNum;
         }
-        case 'date_before':
-          return prop?.type === 'date' && rawVal ? new Date(rawVal) < new Date(f.value) : false;
-        case 'date_after':
-          return prop?.type === 'date' && rawVal ? new Date(rawVal) > new Date(f.value) : false;
+        case 'date_before': {
+          if (prop?.type !== 'date' || !rawVal) return false;
+          const dVal = typeof rawVal === 'object' ? rawVal.start : rawVal;
+          return dVal ? new Date(dVal) < new Date(f.value) : false;
+        }
+        case 'date_after': {
+          if (prop?.type !== 'date' || !rawVal) return false;
+          const dVal = typeof rawVal === 'object' ? rawVal.start : rawVal;
+          return dVal ? new Date(dVal) > new Date(f.value) : false;
+        }
         case 'is_checked':
           return rawVal === true;
         case 'is_unchecked':
@@ -201,7 +207,14 @@ export function applySorts(rows, sorts, schema) {
         else if (isNaN(bNum)) cmp = -1;
         else cmp = aNum - bNum;
       } else if (prop?.type === 'date') {
-        cmp = (new Date(aVal || 0)).getTime() - (new Date(bVal || 0)).getTime();
+        const aDate = aVal && typeof aVal === 'object' ? aVal.start : aVal;
+        const bDate = bVal && typeof bVal === 'object' ? bVal.start : bVal;
+        const aMs = aDate ? new Date(aDate).getTime() : NaN;
+        const bMs = bDate ? new Date(bDate).getTime() : NaN;
+        if (isNaN(aMs) && isNaN(bMs)) cmp = 0;
+        else if (isNaN(aMs)) cmp = 1;
+        else if (isNaN(bMs)) cmp = -1;
+        else cmp = aMs - bMs;
       } else if (prop?.type === 'checkbox') {
         cmp = (aVal === true ? 1 : 0) - (bVal === true ? 1 : 0);
       } else {
@@ -229,10 +242,10 @@ export function applyGroupBy(rows, propertyId, schema) {
   const prop = schema.find(p => p.id === propertyId);
   const groups = new Map();
 
-  // For select properties, pre-populate with configured options
-  if (prop?.type === 'select' && prop?.config?.options) {
+  // For select/status properties, pre-populate with configured options using canonical IDs
+  if ((prop?.type === 'select' || prop?.type === 'status') && prop?.config?.options) {
     for (const opt of prop.config.options) {
-      groups.set(opt.name || opt.value || opt, []);
+      groups.set(opt.id || opt.value || opt.name || opt.label || opt, []);
     }
     groups.set('No Value', []);
   }

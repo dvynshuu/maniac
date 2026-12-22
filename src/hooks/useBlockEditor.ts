@@ -20,7 +20,7 @@ import { useIntelligenceStore, scheduleIdleFlashcardSync } from '../stores/intel
 import { useEditorEngine } from './useEditorEngine';
 import { useSelectionStore } from '../core/editor/selectionStore';
 import { getBlockFragment, waitForDoc } from '../core/crdtManager';
-import { undo, redo } from '../core/commandBus';
+import { undo, redo, subscribeUndoRedo } from '../core/commandBus';
 
 const CustomHighlight = Mark.create({
   name: 'customHighlight',
@@ -173,6 +173,8 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
     TiptapTransclusion,
   ], [placeholder, starterKitConfig, block.id, block.pageId]);
 
+  const editorRef = useRef<any>(null);
+
   const editor = useEditor({
     extensions,
     editorProps: {
@@ -181,28 +183,37 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
         spellcheck: 'true',
       },
       handleKeyDown: (view, event) => {
+        const liveEditor = editorRef.current;
+
         // Undo (Mod+Z) and Redo (Mod+Y or Mod+Shift+Z) delegated to unified CommandBus
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
           event.preventDefault();
-          if (event.shiftKey) {
-            redo();
-          } else {
-            undo();
+          // Flush any pending debounced text edits before undo/redo so Ctrl+Z undoes the user's latest change
+          debouncedSaveRef.current?.cancel?.();
+          if (liveEditor && !liveEditor.isDestroyed) {
+            const curBlock = blockRef.current;
+            const liveHtml = sanitize(liveEditor.getHTML());
+            if (liveHtml !== lastSavedContentRef.current && liveHtml !== curBlock.content) {
+              saveContentRef.current(curBlock.id, liveHtml);
+            }
           }
+          const run = event.shiftKey ? redo : undo;
+          engine.flush().then(() => run());
           return true;
         }
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
           event.preventDefault();
-          redo();
+          debouncedSaveRef.current?.cancel?.();
+          engine.flush().then(() => redo());
           return true;
         }
 
         // Space — auto-convert markdown prefixes at start of block
-        if (event.key === ' ' && editor) {
-          const { selection } = editor.state;
+        if (event.key === ' ' && liveEditor) {
+          const { selection } = view.state;
           const { from } = selection;
           if (from <= 6) {
-            const text = editor.getText();
+            const text = liveEditor.getText();
             const trimText = text.trim();
             let targetType = null;
 
@@ -237,7 +248,7 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
             if (targetType) {
               const curBlock = blockRef.current;
               event.preventDefault();
-              editor.commands.clearContent();
+              liveEditor.commands.clearContent();
               if (targetType === 'divider') {
                 engine.startTransaction()
                   .convertType(curBlock.id, 'divider')
@@ -291,8 +302,8 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
         if (event.key === 'Enter' && !event.shiftKey) {
           const curBlock = blockRef.current;
           const enterCb = onEnterRef.current;
-          if (enterCb) {
-            const handled = enterCb(editor);
+          if (enterCb && liveEditor) {
+            const handled = enterCb(liveEditor);
             if (handled) return true;
           }
 
@@ -300,18 +311,19 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
 
           // If in an empty non-text block (bullet, numbered, todo, quote, callout),
           // hitting Enter smoothly breaks out to regular text!
-          if (editor.isEmpty && curBlock.type !== 'text') {
+          if (liveEditor && liveEditor.isEmpty && curBlock.type !== 'text') {
             engine.convertType(curBlock.id, 'text');
             useBlockStore.getState().setFocusBlock(curBlock.id, 'start');
             return true;
           }
           
-          const { selection, doc } = editor.state;
+          if (!liveEditor) return true;
+          const { selection, doc } = liveEditor.state;
           const pos = selection.anchor;
           const isAtEnd = pos >= doc.content.size - 1;
 
           // Serialize htmlBefore and htmlAfter
-          const serializer = DOMSerializer.fromSchema(editor.schema);
+          const serializer = DOMSerializer.fromSchema(liveEditor.schema);
           const fragBefore = doc.cut(0, pos).content;
           const divBefore = document.createElement('div');
           divBefore.appendChild(serializer.serializeFragment(fragBefore));
@@ -331,7 +343,7 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
             : (['bullet', 'numbered', 'todo'].includes(curBlock.type) ? curBlock.type : curNewBlockType);
 
           // Optimistically truncate current editor immediately for zero-lag feeling
-          editor.chain().deleteRange({ from: pos, to: doc.content.size }).run();
+          liveEditor.chain().deleteRange({ from: pos, to: doc.content.size }).run();
 
           // Perform split
           engine.split(curBlock.id, htmlBefore, htmlAfter, targetNewType).then((results) => {
@@ -349,14 +361,14 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
           const curBlock = blockRef.current;
           const curBackspaceAction = backspaceActionRef.current;
           const backspaceCb = onBackspaceRef.current;
-          if (backspaceCb) {
-            const handled = backspaceCb(editor);
+          if (backspaceCb && liveEditor) {
+            const handled = backspaceCb(liveEditor);
             if (handled) return true;
           }
 
-          const { selection } = editor.state;
+          const { selection } = view.state;
           
-          if (editor.isEmpty) {
+          if (liveEditor && liveEditor.isEmpty) {
             event.preventDefault();
             if (curBackspaceAction === 'convert' && curBlock.type !== 'text') {
               engine.convertType(curBlock.id, 'text');
@@ -388,7 +400,7 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
               if (prevBlock) {
                 const prevText = getPlainText(prevBlock.content);
                 const oldTextLength = prevText.length;
-                const liveHtml = sanitize(editor.getHTML());
+                const liveHtml = sanitize(liveEditor ? liveEditor.getHTML() : '');
                 
                 // Merge contents based on type
                 let mergedHtml;
@@ -400,12 +412,27 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
                   mergedHtml = mergeHTML(prevBlock.content, liveHtml);
                 }
 
-                // Batch the update and deletion
+                // Reparent direct children to prevId BEFORE deleting curBlock so nested children are never lost
                 debouncedSaveRef.current?.cancel?.();
-                engine.startTransaction()
-                  .updateBlock(prevId, { content: mergedHtml })
-                  .deleteBlock(curBlock.id)
-                  .commit();
+                const store = useBlockStore.getState();
+                const tx = engine.startTransaction();
+                tx.updateBlock(prevId, { content: mergedHtml });
+
+                const directChildren = store.blockOrder.filter(
+                  id => store.blockMap[id]?.parentId === curBlock.id
+                );
+                const prevExistingChildren = store.blockOrder.filter(
+                  id => store.blockMap[id]?.parentId === prevId
+                );
+                let lastChildId: string | null = prevExistingChildren.length > 0
+                  ? prevExistingChildren[prevExistingChildren.length - 1]
+                  : null;
+                for (const childId of directChildren) {
+                  tx.moveBlock(childId, prevId, lastChildId);
+                  lastChildId = childId;
+                }
+                tx.ops.push({ type: 'block/delete', payload: { blockId: curBlock.id } });
+                tx.commit();
                 
                 // Focus previous block at the junction
                 useBlockStore.getState().setFocusBlock(prevId, oldTextLength + 1, 'up');
@@ -471,6 +498,22 @@ export function useBlockEditor(block: any, options: UseBlockEditorOptions = {}) 
       }
     },
   }, [block.id, block.type, saveContent]);
+
+  editorRef.current = editor;
+
+  // Force-sync focused editor & Yjs fragment when an explicit CommandBus undo/redo modifies this block
+  useEffect(() => {
+    if (!editor) return;
+    return subscribeUndoRedo((_kind, ops) => {
+      const touched = ops.some(op => op?.entityId === block.id && op?.payload?.content !== undefined);
+      if (!touched || editor.isDestroyed) return;
+      const latest = useBlockStore.getState().blockMap[block.id];
+      const nextContent = latest?.content || '';
+      debouncedSaveRef.current?.cancel?.();
+      lastSavedContentRef.current = nextContent;
+      editor.commands.setContent(nextContent, { emitUpdate: false });
+    });
+  }, [editor, block.id]);
 
   // Seed the Yjs fragment on first load if it's empty but we have block.content
   useEffect(() => {

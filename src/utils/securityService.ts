@@ -24,17 +24,38 @@ export class SecurityService {
    * Retrieves or generates the persistent master salt.
    * The salt is stored base64-encoded in localStorage.
    */
-  static getMasterSalt(): Uint8Array {
-    let b64 = localStorage.getItem(MASTER_SALT_KEY);
-    if (b64) {
-      return Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-    }
-    const salt = crypto.getRandomValues(new Uint8Array(16));
+  static getMasterSaltBase64(): string | null {
+    return localStorage.getItem(MASTER_SALT_KEY);
+  }
+
+  static setMasterSaltBase64(b64: string): void {
+    localStorage.setItem(MASTER_SALT_KEY, b64);
+  }
+
+  static setMasterSalt(salt: Uint8Array): void {
     let binary = '';
     for (let i = 0; i < salt.length; i++) {
       binary += String.fromCharCode(salt[i]);
     }
     localStorage.setItem(MASTER_SALT_KEY, btoa(binary));
+  }
+
+  static generateRandomSalt(length = 16): Uint8Array {
+    return crypto.getRandomValues(new Uint8Array(length));
+  }
+
+  static getMasterSalt(): Uint8Array {
+    const b64 = localStorage.getItem(MASTER_SALT_KEY);
+    if (b64) {
+      const binary = atob(b64);
+      const out = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        out[i] = binary.charCodeAt(i);
+      }
+      return out;
+    }
+    const salt = this.generateRandomSalt(16);
+    this.setMasterSalt(salt);
     return salt;
   }
 
@@ -90,9 +111,13 @@ export class SecurityService {
    * Creates a verifier blob by encrypting a known canary string.
    * Store the returned base64 string in localStorage during setup.
    */
+  static async createVerifierWithKey(aesKey: CryptoKey): Promise<string> {
+    return this.encryptWithKey(CANARY_STRING, aesKey);
+  }
+
   static async createVerifier(password: string): Promise<string> {
     const keys = await this.deriveKeysFromPassword(password);
-    return this.encryptWithKey(CANARY_STRING, keys.aesKey);
+    return this.createVerifierWithKey(keys.aesKey);
   }
 
   /**
@@ -176,11 +201,11 @@ export class SecurityService {
     const cleanBase64 = hasPrefix ? encryptedBase64.substring(5) : encryptedBase64;
 
     try {
-      const combined = new Uint8Array(
-        atob(cleanBase64)
-          .split('')
-          .map((c) => c.charCodeAt(0))
-      );
+      const binary = atob(cleanBase64);
+      const combined = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        combined[i] = binary.charCodeAt(i);
+      }
 
       if (combined.length < IV_SIZE) {
         throw new Error('Data too small for IV');

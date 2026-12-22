@@ -31,6 +31,7 @@ export interface BlockStore {
   blockOrder: string[];
   focusBlockId: string | null;
   focusPosition: 'start' | 'end' | number;
+  selectedBlockIds: string[];
   prewarmedBlockId: string | null;
   navigationDirection: 'up' | 'down';
   lastLoadId: number;
@@ -39,6 +40,8 @@ export interface BlockStore {
   getBlock: (id: string) => Block | undefined;
   loadBlocks: (pageId: string | null) => Promise<void>;
   setFocusBlock: (blockId: string | null, position?: 'start' | 'end' | number, direction?: 'up' | 'down') => void;
+  toggleBlockSelection: (blockId: string) => void;
+  clearBlockSelection: () => void;
   getDescendants: (blockId: string) => string[];
 }
 
@@ -49,9 +52,18 @@ export const useBlockStore = create<BlockStore>()(
     blockOrder: [],
     focusBlockId: null,
     focusPosition: 'end',
+    selectedBlockIds: [],
     prewarmedBlockId: null,
     navigationDirection: 'down',
     lastLoadId: 0,
+
+    toggleBlockSelection: (blockId) => set((s) => ({
+      selectedBlockIds: s.selectedBlockIds.includes(blockId)
+        ? s.selectedBlockIds.filter(id => id !== blockId)
+        : [...s.selectedBlockIds, blockId],
+    })),
+
+    clearBlockSelection: () => set({ selectedBlockIds: [] }),
 
     getBlocks: () => {
       const { blockMap, blockOrder } = get();
@@ -62,7 +74,7 @@ export const useBlockStore = create<BlockStore>()(
 
     loadBlocks: async (pageId) => {
       if (!pageId) {
-        set({ blockMap: {}, blocks: {}, blockOrder: [], focusBlockId: null, prewarmedBlockId: null });
+        set({ blockMap: {}, blocks: {}, blockOrder: [], focusBlockId: null, selectedBlockIds: [], prewarmedBlockId: null });
         return;
       }
       const loadId = (get().lastLoadId || 0) + 1;
@@ -84,6 +96,7 @@ export const useBlockStore = create<BlockStore>()(
           ...b,
           content: (encrypted && SecurityService.isEncrypted(b.content)) ? '' : (b.content || ''),
           properties: (encrypted && SecurityService.isEncrypted(b.properties)) ? {} : resolveProperties(b.properties),
+          richText: (encrypted && typeof b.richText === 'string' && SecurityService.isEncrypted(b.richText)) ? [] : (Array.isArray(b.richText) ? b.richText : []),
           _isDecrypting: encrypted,
         } as Block;
         if (encrypted) needsDecryption.push(b);
@@ -137,7 +150,22 @@ export const useBlockStore = create<BlockStore>()(
             properties = {};
           }
 
-          return { ...b, content, properties, _isDecrypting: false } as Block;
+          let richText: any = Array.isArray(b.richText) ? b.richText : [];
+          try {
+            if (typeof b.richText === 'string' && SecurityService.isEncrypted(b.richText)) {
+              const decRt = await SecurityService.decrypt(b.richText, key);
+              if (decRt != null) {
+                const parsedRt = JSON.parse(decRt);
+                richText = Array.isArray(parsedRt) ? parsedRt : [];
+              } else {
+                richText = [];
+              }
+            }
+          } catch {
+            richText = [];
+          }
+
+          return { ...b, content, properties, richText, _isDecrypting: false } as Block;
         };
 
         // Process in small batches to keep UI responsive

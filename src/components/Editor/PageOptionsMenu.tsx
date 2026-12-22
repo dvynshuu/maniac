@@ -48,49 +48,116 @@ export default function PageOptionsMenu({ page, updatePage, onClose, position })
   const isLocked = !!page?.isLocked;
   const isFav = !!page?.isFavorite;
 
+  const htmlToMarkdownInline = (html = '') => {
+    if (!html) return '';
+    return String(html)
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<strong\b[^>]*>([\s\S]*?)<\/strong>/gi, '**$1**')
+      .replace(/<b\b[^>]*>([\s\S]*?)<\/b>/gi, '**$1**')
+      .replace(/<em\b[^>]*>([\s\S]*?)<\/em>/gi, '*$1*')
+      .replace(/<i\b[^>]*>([\s\S]*?)<\/i>/gi, '*$1*')
+      .replace(/<s\b[^>]*>([\s\S]*?)<\/s>/gi, '~~$1~~')
+      .replace(/<del\b[^>]*>([\s\S]*?)<\/del>/gi, '~~$1~~')
+      .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, '`$1`')
+      .replace(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, '[$2]($1)')
+      .replace(/<[^>]*>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&')
+      .trim();
+  };
+
   const handleExportMarkdown = () => {
     let md = `# ${page?.title || 'Untitled'}\n\n`;
     if (page?.description) {
       md += `> ${page.description}\n\n`;
     }
-    for (const id of blockOrder) {
-      const block = blockMap[id];
-      if (block && block.pageId === page?.id) {
-        const text = block.content?.replace(/<[^>]*>/g, '') || '';
-        switch (block.type) {
-          case 'heading1':
-            md += `# ${text}\n\n`;
-            break;
-          case 'heading2':
-            md += `## ${text}\n\n`;
-            break;
-          case 'heading3':
-            md += `### ${text}\n\n`;
-            break;
-          case 'bullet':
-            md += `- ${text}\n`;
-            break;
-          case 'numbered':
-            md += `1. ${text}\n`;
-            break;
-          case 'todo':
-            md += `- [${block.properties?.checked ? 'x' : ' '}] ${text}\n`;
-            break;
-          case 'quote':
-            md += `> ${text}\n\n`;
-            break;
-          case 'code':
-            md += `\`\`\`${block.properties?.language || ''}\n${text}\n\`\`\`\n\n`;
-            break;
-          case 'divider':
-            md += `---\n\n`;
-            break;
-          default:
-            if (text) md += `${text}\n\n`;
-            break;
-        }
-      }
+    const pageBlocks = blockOrder
+      .map(id => blockMap[id])
+      .filter(b => b && b.pageId === page?.id);
+
+    const byParent = new Map<string | null, any[]>();
+    for (const b of pageBlocks) {
+      const pKey = b.parentId || null;
+      if (!byParent.has(pKey)) byParent.set(pKey, []);
+      byParent.get(pKey)!.push(b);
     }
+
+    const renderBlock = (block: any, depth = 0): string => {
+      const indent = '  '.repeat(depth);
+      const rawText = block.content || '';
+      const text = block.type === 'code' || block.type === 'math' || block.type === 'diagram'
+        ? rawText
+        : htmlToMarkdownInline(rawText);
+      const children = byParent.get(block.id) || [];
+      const childMd = children.map(c => renderBlock(c, depth + 1)).join('');
+
+      switch (block.type) {
+        case 'heading1': return `# ${text}\n\n${childMd}`;
+        case 'heading2': return `## ${text}\n\n${childMd}`;
+        case 'heading3': return `### ${text}\n\n${childMd}`;
+        case 'toggle_heading1':
+          return `<details>\n<summary># ${text}</summary>\n\n${childMd}</details>\n\n`;
+        case 'toggle_heading2':
+          return `<details>\n<summary>## ${text}</summary>\n\n${childMd}</details>\n\n`;
+        case 'toggle_heading3':
+          return `<details>\n<summary>### ${text}</summary>\n\n${childMd}</details>\n\n`;
+        case 'toggle':
+          return `<details>\n<summary>${text || 'Toggle'}</summary>\n\n${childMd}</details>\n\n`;
+        case 'bullet': return `${indent}- ${text}\n${childMd}`;
+        case 'numbered': return `${indent}1. ${text}\n${childMd}`;
+        case 'todo': return `${indent}- [${block.properties?.checked ? 'x' : ' '}] ${text}\n${childMd}`;
+        case 'quote': return `> ${text}\n\n${childMd}`;
+        case 'callout': {
+          const emoji = block.properties?.emoji || '💡';
+          return `> ${emoji} ${text}\n\n${childMd}`;
+        }
+        case 'code':
+          return `\`\`\`${block.properties?.language || ''}\n${text}\n\`\`\`\n\n`;
+        case 'math':
+          return `$$\n${text}\n$$\n\n`;
+        case 'diagram':
+          return `\`\`\`mermaid\n${block.properties?.code || text}\n\`\`\`\n\n`;
+        case 'table': {
+          const cells: string[][] = Array.isArray(block.properties?.cells) ? block.properties.cells : [];
+          if (cells.length === 0) return '';
+          const fmtRow = (r: string[]) => `| ${r.map(c => htmlToMarkdownInline(c).replace(/\|/g, '\\|')).join(' | ')} |`;
+          const header = fmtRow(cells[0]);
+          const sep = `| ${cells[0].map(() => '---').join(' | ')} |`;
+          const body = cells.slice(1).map(fmtRow).join('\n');
+          return `${header}\n${sep}${body ? `\n${body}` : ''}\n\n`;
+        }
+        case 'image':
+          return `![${block.properties?.caption || 'Image'}](${block.properties?.src || block.properties?.url || ''})\n\n`;
+        case 'bookmark':
+          return `[${block.properties?.title || block.properties?.url || 'Bookmark'}](${block.properties?.url || ''})\n\n`;
+        case 'file':
+        case 'audio':
+        case 'video':
+        case 'pdf':
+          return `[${block.properties?.name || block.type.toUpperCase()}](${block.properties?.src || ''})\n\n`;
+        case 'flashcard':
+          if (block.properties?.cardType === 'cloze') {
+            return `> **Flashcard:** ${block.properties?.clozeText || text}\n\n`;
+          }
+          return `> **Q:** ${block.properties?.question || text}\n> **A:** ${block.properties?.answer || ''}\n\n`;
+        case 'divider':
+          return `---\n\n`;
+        case 'column_list':
+        case 'column':
+        case 'synced_block':
+        case 'synced_reference':
+          return childMd;
+        default:
+          return `${text ? `${indent}${text}\n\n` : ''}${childMd}`;
+      }
+    };
+
+    const roots = byParent.get(null) || [];
+    md += roots.map(b => renderBlock(b, 0)).join('');
 
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);

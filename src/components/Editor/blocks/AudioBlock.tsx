@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useBlockStore } from '../../../stores/blockStore';
 import { storeBlob, loadBlobUrl, isBlobRef } from '../../../utils/blobService';
+import { safeUploadMediaFile, createDropHandlers } from '../../../utils/mediaUpload';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
 import { sanitizeUrl } from '../../../utils/sanitizer';
 
@@ -115,10 +116,9 @@ export default function AudioBlock({ block }: { block: any }) {
     }
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const ref = await storeBlob(file);
+  const uploadAudioFile = async (file?: File | null) => {
+    const ref = await safeUploadMediaFile(file, { acceptPrefix: 'audio/', label: 'audio file' });
+    if (!ref || !file) return;
     engine.updateBlock(block.id, {
       properties: {
         ...block.properties,
@@ -129,6 +129,13 @@ export default function AudioBlock({ block }: { block: any }) {
       }
     });
   };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    await uploadAudioFile(e.target.files?.[0]);
+    if (e.target) e.target.value = '';
+  };
+
+  const dropHandlers = createDropHandlers((file) => { uploadAudioFile(file); });
 
   const handleUrlSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -267,7 +274,7 @@ export default function AudioBlock({ block }: { block: any }) {
   return (
     <div className="block-audio-empty-wrapper">
       {!showUrlInput ? (
-        <div className="block-audio-dropzone" onClick={() => fileInputRef.current?.click()}>
+        <div className="block-audio-dropzone" onClick={() => fileInputRef.current?.click()} {...dropHandlers}>
           <Music size={26} className="text-tertiary" />
           <div className="block-audio-dropzone-text">
             <span className="title">Upload audio file</span>

@@ -298,6 +298,7 @@ export default function BoardView({
     return schema.filter(p => [
       PROPERTY_TYPES.SELECT, 
       PROPERTY_TYPES.MULTI_SELECT, 
+      PROPERTY_TYPES.STATUS,
       PROPERTY_TYPES.CHECKBOX,
       PROPERTY_TYPES.TEXT
     ].includes(p.type));
@@ -538,9 +539,11 @@ export default function BoardView({
   };
 
   const handleAddCardInColumn = (colKey) => {
-    let initialVal = colKey === '__empty' ? '' : colKey;
+    let initialVal: any = colKey === '__empty' ? '' : colKey;
     if (groupProperty && groupProperty.type === PROPERTY_TYPES.CHECKBOX) {
       initialVal = colKey === 'true';
+    } else if (groupProperty && groupProperty.type === PROPERTY_TYPES.MULTI_SELECT) {
+      initialVal = colKey === '__empty' ? [] : [colKey];
     }
     const overrides = groupProperty ? { [groupProperty.id]: initialVal } : {};
     onAddRow(overrides);

@@ -31,8 +31,8 @@ export function parseMarkdownToBlocks(
   if (!md || typeof md !== 'string') return [];
 
   const rawBlocks = [];
-  const decodedMd = decodeHtmlEntities(md);
-  const lines = decodedMd.split(/\r?\n/);
+  // Keep raw markdown intact so fenced/inline code blocks with HTML entities (&lt;, &amp;) are not corrupted
+  const lines = md.split(/\r?\n/);
   const isDbRow = Boolean(options.isDatabaseRow);
   const targetTitle = (options.pageTitle || '').trim().toLowerCase();
 

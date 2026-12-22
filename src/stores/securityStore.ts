@@ -12,6 +12,17 @@ export interface SecurityStore {
   setInitialized: (val: boolean) => void;
 }
 
+const _lockCleanups = new Set<() => void>();
+
+/**
+ * Registers a synchronous cleanup callback executed immediately when the vault locks.
+ * Avoids circular imports while ensuring zero decrypted data survives in memory.
+ */
+export function registerLockCleanup(fn: () => void): () => void {
+  _lockCleanups.add(fn);
+  return () => { _lockCleanups.delete(fn); };
+}
+
 export const useSecurityStore = create<SecurityStore>((set) => ({
   derivedKey: null,     // CryptoKey handle (AES)
   hmacKey: null,        // CryptoKey handle (HMAC)
@@ -27,7 +38,13 @@ export const useSecurityStore = create<SecurityStore>((set) => ({
   }),
   
   lock: () => {
-    // Purge in-memory decrypted stores and cached blob URLs for zero-knowledge safety
+    // 1. Run all synchronously registered cleanups BEFORE clearing keys
+    // (allows persistenceWorker / commandBus to flush or purge without microtask leaks)
+    for (const cleanup of Array.from(_lockCleanups)) {
+      try { cleanup(); } catch { /* ignore cleanup error */ }
+    }
+
+    // 2. Purge in-memory decrypted stores and cached blob URLs
     import('./blockStore').then(({ useBlockStore }) => {
       useBlockStore.setState(s => ({
         blockMap: {},
@@ -49,7 +66,8 @@ export const useSecurityStore = create<SecurityStore>((set) => ({
     import('./databaseStore').then(({ useDatabaseStore }) => {
       useDatabaseStore.setState({ databases: {} });
     }).catch(() => {});
-    import('./intelligenceStore').then(({ useIntelligenceStore }) => {
+    import('./intelligenceStore').then(({ useIntelligenceStore, cancelPendingFlashcardSync }) => {
+      cancelPendingFlashcardSync();
       useIntelligenceStore.setState({
         nextActions: [],
         forgetting: { stalePages: [], abandonedTodos: [] },
@@ -57,7 +75,9 @@ export const useSecurityStore = create<SecurityStore>((set) => ({
         flashcards: [],
       });
     }).catch(() => {});
-    import('./backlinkStore').then(({ useBacklinkStore }) => {
+    import('./backlinkStore').then(({ useBacklinkStore, cancelPendingBacklinkIndexers, clearBacklinkTargets }) => {
+      cancelPendingBacklinkIndexers();
+      clearBacklinkTargets();
       useBacklinkStore.setState({
         forwardLinks: {},
         backwardLinks: {},
@@ -70,6 +90,9 @@ export const useSecurityStore = create<SecurityStore>((set) => ({
         entries: [],
         currentTrackerId: null,
       });
+    }).catch(() => {});
+    import('../utils/intelligenceService').then(({ IntelligenceService }) => {
+      IntelligenceService.invalidateCache();
     }).catch(() => {});
     import('../utils/blobService').then(({ revokeAllBlobUrls }) => {
       revokeAllBlobUrls();

@@ -28,6 +28,8 @@ import {
   Sparkles, 
   Smile, 
   FileText, 
+  Copy,
+  Trash2,
   Lock,
   Maximize2
 } from 'lucide-react';
@@ -212,7 +214,7 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
 
   useEffect(() => {
     return () => {
-      debouncedUpdatePage.cancel();
+      debouncedUpdatePage.flush?.();
     };
   }, [debouncedUpdatePage]);
 
@@ -224,6 +226,18 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
           useIntelligenceStore.getState().syncBlockFlashcards(pageId, allBlocks);
         } catch {
           /* ignore */
+        }
+        // Support deep-linking to `#blockId` copied by "Copy Block Link"
+        const rawHash = window.location.hash ? window.location.hash.slice(1) : '';
+        if (rawHash && useBlockStore.getState().blockMap[rawHash]) {
+          setTimeout(() => {
+            const selector = `[data-block-id="${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(rawHash) : rawHash}"]`;
+            const targetEl = document.querySelector<HTMLElement>(selector);
+            if (targetEl) {
+              targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              useBlockStore.getState().setFocusBlock(rawHash, 'start');
+            }
+          }, 80);
         }
       });
       setLastVisitedPageId(pageId);
@@ -240,7 +254,8 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
           usePageStore.getState().setCurrentPage(targetPageId);
           navigate(`/app/page/${targetPageId}`);
         } else if (targetBlockId) {
-          const targetEl = document.querySelector<HTMLElement>(`[data-block-id="${targetBlockId}"]`);
+          const escapedId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(targetBlockId) : targetBlockId;
+          const targetEl = document.querySelector<HTMLElement>(`[data-block-id="${escapedId}"]`);
           if (targetEl) {
             targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
             useBlockStore.getState().setFocusBlock(targetBlockId, 'start');
@@ -264,6 +279,29 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
     document.addEventListener('click', handleGlobalClick, true);
     return () => document.removeEventListener('click', handleGlobalClick, true);
   }, [pageId, navigate]);
+
+  // Paste handler for "Copy and sync" (`maniac_synced_ref` clipboard payload)
+  useEffect(() => {
+    const handlePaste = (e: ClipboardEvent) => {
+      const text = e.clipboardData?.getData('text/plain');
+      if (!text || !text.includes('maniac_synced_ref')) return;
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed?.type === 'maniac_synced_ref' && typeof parsed.sourceBlockId === 'string' && parsed.sourceBlockId) {
+          e.preventDefault();
+          const activeId = useBlockStore.getState().focusBlockId;
+          engine.insertAfter(activeId || null, 'synced_block', {
+            sourceBlockId: parsed.sourceBlockId,
+            isOriginal: false,
+          });
+        }
+      } catch {
+        // Not valid JSON synced payload — allow normal paste
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [engine]);
 
   const lastSyncedPageIdRef = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -663,6 +701,9 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
         />
       )}
 
+      {/* Multi-block selection floating bar (Shift/Alt+Click drag handles) */}
+      {!isLocked && <MultiBlockActionBar engine={engine} />}
+
       {/* Page Options / More Menu Popover */}
       {showPageOptions && (
         <PageOptionsMenu 
@@ -672,6 +713,59 @@ function PageEditor({ pageId: pageIdProp }: { pageId?: string } = {}) {
           position={pageOptionsPos} 
         />
       )}
+    </div>
+  );
+}
+
+function MultiBlockActionBar({ engine }: { engine: any }) {
+  const selectedBlockIds = useBlockStore(s => s.selectedBlockIds);
+  const clearBlockSelection = useBlockStore(s => s.clearBlockSelection);
+
+  if (selectedBlockIds.length === 0) return null;
+
+  const handleBulkDuplicate = async () => {
+    const tx = engine.startTransaction();
+    for (const id of selectedBlockIds) {
+      tx.duplicateBlock(id, id);
+    }
+    await tx.commit();
+    clearBlockSelection();
+  };
+
+  const handleBulkDelete = async () => {
+    const tx = engine.startTransaction();
+    for (const id of selectedBlockIds) {
+      tx.deleteBlock(id);
+    }
+    await tx.commit();
+    clearBlockSelection();
+  };
+
+  return (
+    <div
+      className="sidebar-bulk-action-bar"
+      role="toolbar"
+      aria-label="Selected block actions"
+      style={{
+        position: 'fixed',
+        bottom: '24px',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        zIndex: 1200,
+      }}
+    >
+      <span className="sidebar-bulk-badge">{selectedBlockIds.length}</span>
+      <div className="sidebar-bulk-sep" />
+      <button type="button" onClick={handleBulkDuplicate} title="Duplicate selected blocks" className="sidebar-bulk-icon-btn">
+        <Copy size={14} />
+      </button>
+      <button type="button" onClick={handleBulkDelete} title="Delete selected blocks" className="sidebar-bulk-icon-btn danger">
+        <Trash2 size={14} />
+      </button>
+      <div className="sidebar-bulk-sep" />
+      <button type="button" onClick={clearBlockSelection} title="Clear block selection" className="sidebar-bulk-icon-btn">
+        <X size={14} />
+      </button>
     </div>
   );
 }

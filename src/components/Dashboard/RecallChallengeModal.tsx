@@ -111,6 +111,10 @@ export default function RecallChallengeModal({ duePages, updatePage, onClose }) 
   const currentPage = duePages[currentIndex];
 
   useEffect(() => {
+    if (duePages.length === 0) {
+      setCompleted(true);
+      return;
+    }
     if (currentIndex >= duePages.length) {
       setCompleted(true);
       

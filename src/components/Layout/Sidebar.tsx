@@ -5,6 +5,7 @@ import { useUIStore } from '../../stores/uiStore';
 import { buildPageTree } from '../../utils/helpers';
 import { sanitize } from '../../utils/sanitizer';
 import { validateBackupData } from '../../utils/validator';
+import { exportWorkspaceData } from '../../utils/backupService';
 import SidebarPageItem from './SidebarPageItem';
 import ManiacLogo from '../Common/ManiacLogo';
 import { PanelLeftClose, PanelLeft, Plus, Settings, Download, Upload, Clock, Star, Home, Search, Trash2, Archive, X } from 'lucide-react';
@@ -79,34 +80,21 @@ function Sidebar() {
   };
 
   const handleExport = async () => {
-    const allPages = await db.pages.toArray();
-    const blocks = await db.blocks.toArray();
-    const databaseRows = await db.database_rows.toArray();
-    const databaseCells = await db.database_cells.toArray();
-    const trackers = await db.trackers.toArray();
-    const entries = await db.tracker_entries.toArray();
-    const blobsRaw = await db.blobs.toArray();
-
-    // Convert Blobs to base64 strings for the JSON export
-    const serializedBlobs = await Promise.all(blobsRaw.map(async (b) => {
-      const base64 = await new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.readAsDataURL(b.blob);
-      });
-      return { hash: b.hash, base64, mimeType: b.mimeType, createdAt: b.createdAt };
-    }));
-
-    const data = { pages: allPages, blocks, databaseRows, databaseCells, trackers, entries, blobs: serializedBlobs };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `maniac-backup-${new Date().toISOString().split('T')[0]}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    try {
+      const data = await exportWorkspaceData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `maniac-backup-${new Date().toISOString().split('T')[0]}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      useUIStore.getState().addToast('Workspace exported successfully.', 'success');
+    } catch (err) {
+      useUIStore.getState().addToast('Export failed: ' + err.message, 'error');
+    }
   };
 
   const handleImport = async (e) => {

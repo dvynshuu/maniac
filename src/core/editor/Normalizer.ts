@@ -29,7 +29,13 @@ export class Normalizer {
    * Validate if a block can accept children.
    */
   static canHaveChildren(blockType: string): boolean {
-    const blackList = ['divider', 'image', 'embed', 'video'];
+    const blackList = [
+      'divider', 'image', 'embed', 'video', 'audio', 'pdf', 'file',
+      'math', 'diagram', 'code', 'bookmark', 'table', 'database',
+      'linked_database', 'tracker', 'button', 'breadcrumb', 'template',
+      'flashcard', 'table_of_contents', 'countdown', 'pomodoro',
+      'progress_bar', 'widget', 'page', 'synced_reference',
+    ];
     return !blackList.includes(blockType);
   }
 

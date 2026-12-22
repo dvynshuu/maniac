@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useBlockStore } from '../../../stores/blockStore';
 import { Image as ImageIcon } from 'lucide-react';
 import { storeBlob, loadBlobUrl, isBlobRef } from '../../../utils/blobService';
+import { safeUploadMediaFile, createDropHandlers } from '../../../utils/mediaUpload';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
 import { sanitizeUrl } from '../../../utils/sanitizer';
 
@@ -57,13 +58,19 @@ export default function ImageBlock({ block }) {
     }
   }, [focusBlockId, block.id, src, hash]);
 
-  const handleFileChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const ref = await storeBlob(file);
+  const uploadImageFile = async (file?: File | null) => {
+    const ref = await safeUploadMediaFile(file, { acceptPrefix: 'image/', label: 'image' });
+    if (!ref) return;
     setRenderUrl(null);
     engine.updateBlock(block.id, { properties: { ...block.properties, src: ref } });
   };
+
+  const handleFileChange = async (e: any) => {
+    await uploadImageFile(e.target.files?.[0]);
+    if (e.target) e.target.value = '';
+  };
+
+  const dropHandlers = createDropHandlers((file) => { uploadImageFile(file); });
 
   const handleCaptionChange = (e) => {
     const newCaption = e.target.value;
@@ -143,6 +150,8 @@ export default function ImageBlock({ block }) {
   };
 
   if (renderUrl) {
+    const alignMarginLeft = alignment === 'right' ? 'auto' : alignment === 'center' ? 'auto' : '0';
+    const alignMarginRight = alignment === 'left' ? 'auto' : alignment === 'center' ? 'auto' : '0';
     return (
       <div 
         ref={wrapperRef}
@@ -153,8 +162,8 @@ export default function ImageBlock({ block }) {
         style={{ 
           outline: focusBlockId === block.id && !isResizing ? '2px solid var(--accent-primary)' : 'none',
           width: width || '100%',
-          marginLeft: '0',
-          marginRight: 'auto',
+          marginLeft: alignMarginLeft,
+          marginRight: alignMarginRight,
         }}
       >
         <img src={renderUrl} alt={caption || 'Image'} draggable={false} />
@@ -179,9 +188,10 @@ export default function ImageBlock({ block }) {
       tabIndex={0}
       onKeyDown={handleKeyDown}
       onClick={() => fileInputRef.current?.click()}
+      {...dropHandlers}
     >
       <ImageIcon size={32} className="text-tertiary" />
-      <span className="text-sm">Click to upload an image</span>
+      <span className="text-sm">Click or drag &amp; drop to upload an image</span>
       <input 
         type="file" 
         ref={fileInputRef} 

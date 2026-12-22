@@ -28,21 +28,23 @@ export default function UnlockScreen() {
       const verifier = localStorage.getItem('maniac_verifier');
       let key;
       if (!verifier) {
-        // Fallback: verify password by attempting to decrypt a known block/page
+        // Fallback: verify password against ANY encrypted record across all tables
         const keys = await SecurityService.deriveKeysFromPassword(pwToUse);
         key = keys;
-        const testPage = await db.pages.toCollection().filter(p => p._isEncrypted).first();
-        if (testPage && testPage.title) {
-          const decryptedContent = await SecurityService.decrypt(testPage.title, keys.aesKey);
-          if (!decryptedContent || decryptedContent === testPage.title) {
-            setError('Incorrect password. Please try again.');
+        const { hasAnyEncryptedData, verifyKeyAgainstEncryptedData } = await import('../../utils/vaultMigration');
+        const hasEncrypted = await hasAnyEncryptedData();
+        if (hasEncrypted) {
+          const ok = await verifyKeyAgainstEncryptedData(keys.aesKey);
+          if (!ok) {
+            setError('Incorrect password. Existing encrypted data could not be decrypted.');
             setIsVerifying(false);
             return;
           }
         }
-        // If decryption succeeded or DB is empty, generate and store a new verifier
-        const newVerifier = await SecurityService.createVerifier(pwToUse);
+        // Only write a new verifier when decryption succeeded or no encrypted data exists
+        const newVerifier = await SecurityService.createVerifierWithKey(keys.aesKey);
         localStorage.setItem('maniac_verifier', newVerifier);
+        localStorage.setItem('maniac_initialized', 'true');
       } else {
         const valid = await SecurityService.verifyPassword(pwToUse, verifier);
         if (!valid) {
@@ -62,13 +64,24 @@ export default function UnlockScreen() {
   };
 
   useEffect(() => {
-    // Check if a master password has been set before
-    const hasMaster = localStorage.getItem('maniac_initialized') === 'true';
-    setInitialized(hasMaster);
-    if (!hasMaster) {
-      setIsSettingUp(true);
-    }
-  }, []);
+    let cancelled = false;
+    const checkInit = async () => {
+      const hasMaster = localStorage.getItem('maniac_initialized') === 'true';
+      let hasEncrypted = false;
+      try {
+        const { hasAnyEncryptedData } = await import('../../utils/vaultMigration');
+        hasEncrypted = await hasAnyEncryptedData();
+      } catch {
+        hasEncrypted = false;
+      }
+      if (cancelled) return;
+      const initialized = hasMaster || hasEncrypted;
+      setInitialized(initialized);
+      setIsSettingUp(!initialized);
+    };
+    checkInit();
+    return () => { cancelled = true; };
+  }, [setInitialized]);
 
   const handleSetup = async (e) => {
     e.preventDefault();

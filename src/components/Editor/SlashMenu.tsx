@@ -104,10 +104,18 @@ export default function SlashMenu({ editor, query, onSelect, onClose, onLinkPage
       onLinkPage({ id: item.pageId, title: item.label, icon: item.pageIcon });
     } else if (item.action === 'insert_text') {
       if (editor && item.insertText) {
-        const text = editor.getText();
-        const lastSlash = text.lastIndexOf('/');
-        const beforeSlash = lastSlash >= 0 ? text.slice(0, lastSlash) : text;
-        editor.commands.setContent(beforeSlash ? `<p>${beforeSlash}${item.insertText}</p>` : `<p>${item.insertText}</p>`, { emitUpdate: true });
+        const { state } = editor;
+        const { from } = state.selection;
+        const textBefore = state.doc.textBetween(0, from, '\n', '\0');
+        const slashOffset = textBefore.lastIndexOf('/');
+        if (slashOffset >= 0) {
+          // Map textBefore offset back to ProseMirror document position safely
+          const charsToDelete = textBefore.length - slashOffset;
+          const deleteFrom = Math.max(1, from - charsToDelete);
+          editor.chain().focus().deleteRange({ from: deleteFrom, to: from }).insertContent({ type: 'text', text: String(item.insertText) }).run();
+        } else {
+          editor.chain().focus().insertContent({ type: 'text', text: String(item.insertText) }).run();
+        }
       }
       onClose();
     } else if (item.action === 'create_block') {
@@ -124,21 +132,30 @@ export default function SlashMenu({ editor, query, onSelect, onClose, onLinkPage
   useEffect(() => {
     const handleGlobalKeyDown = (e) => {
       if (flatItems.length === 0) {
-        if (e.key === 'Escape') onClose();
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
         return;
       }
       if (e.key === 'ArrowDown') {
         e.preventDefault();
+        e.stopPropagation();
         setSelectedIndex((prev) => (prev + 1) % flatItems.length);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
+        e.stopPropagation();
         setSelectedIndex((prev) => (prev - 1 + flatItems.length) % flatItems.length);
       } else if (e.key === 'Enter') {
         e.preventDefault();
+        e.stopPropagation();
         if (flatItems[selectedIndex]) {
           handleSelect(flatItems[selectedIndex]);
         }
       } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         onClose();
       }
     };

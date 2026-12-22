@@ -339,8 +339,14 @@ function evaluateNode(node, context) {
           return Number(left) + Number(right);
         case '-': return Number(left) - Number(right);
         case '*': return Number(left) * Number(right);
-        case '/': return Number(left) / Number(right);
-        case '%': return Number(left) % Number(right);
+        case '/': {
+          const denom = Number(right);
+          return denom === 0 ? 0 : Number(left) / denom;
+        }
+        case '%': {
+          const denom = Number(right);
+          return denom === 0 ? 0 : Number(left) % denom;
+        }
         case '==': return left === right;
         case '!=': return left !== right;
         case '<': return left < right;
@@ -383,23 +389,26 @@ function evaluateNode(node, context) {
         case 'prop': {
           const propName = args[0];
           if (!propName) return '';
-          const prop = context.schema.find(p => p.name.toLowerCase() === String(propName).toLowerCase());
+          const prop = context.schema.find(p => (p?.name || '').toLowerCase() === String(propName).toLowerCase());
           if (!prop) return '';
 
-          // Cycle detection
+          // Cycle detection (wrapped in try/finally so thrown errors never poison visited set)
           if (context.visited.has(prop.id)) {
             return '#CYCLE!';
           }
 
           context.visited.add(prop.id);
-          let val = '';
-          if (context.resolvePropertyValue) {
-            val = context.resolvePropertyValue(context.row, prop, context.schema, context.visited);
-          } else {
-            val = context.rowValues[prop.id] ?? '';
+          try {
+            let val = '';
+            if (context.resolvePropertyValue) {
+              val = context.resolvePropertyValue(context.row, prop, context.schema, context.visited);
+            } else {
+              val = context.rowValues[prop.id] ?? '';
+            }
+            return val ?? '';
+          } finally {
+            context.visited.delete(prop.id);
           }
-          context.visited.delete(prop.id);
-          return val ?? '';
         }
 
         case 'sum': {

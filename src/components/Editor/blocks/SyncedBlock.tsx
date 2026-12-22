@@ -1,5 +1,9 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useBlockStore } from '../../../stores/blockStore';
+import { useSecurityStore } from '../../../stores/securityStore';
+import { SecurityService } from '../../../utils/securityService';
+import { resolveBlockProperties } from '../../../utils/vaultMigration';
+import { db } from '../../../db/database';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
 import { useChildBlockIds } from '../../../hooks/useChildBlockIds';
 import { useShallow } from 'zustand/react/shallow';
@@ -9,18 +13,67 @@ import BlockRenderer from '../BlockRenderer';
 import { RefreshCw, Unlink, Copy, Check } from 'lucide-react';
 import { EditorEngine } from '../../../core/editor/Engine';
 import { createId } from '../../../core/ids/identity';
+import { compareSortOrder } from '../../../utils/helpers';
 
 export default function SyncedBlock({ block }: { block: any }) {
-  const isOriginal = block.properties?.isOriginal !== false && !block.properties?.sourceBlockId;
-  const sourceId = isOriginal ? block.id : block.properties?.sourceBlockId;
+  const configuredSourceId = block.properties?.sourceBlockId || block.properties?.syncedBlockId || null;
+  const isOriginal = block.properties?.isOriginal !== false && !configuredSourceId;
+  const sourceId = isOriginal ? block.id : configuredSourceId;
   
-  const sourceBlock = useBlockStore(useShallow(s => s.blockMap[sourceId]));
-  const childBlockIds = useChildBlockIds(sourceId);
+  const storeSourceBlock = useBlockStore(useShallow(s => s.blockMap[sourceId]));
+  const storeChildBlockIds = useChildBlockIds(sourceId);
   const engine = useEditorEngine(block.pageId);
   const [copied, setCopied] = useState(false);
 
-  // Scoped derivedCache selector: computes reference counts via fine-grained store invalidations
-  const selectCount = useCallback(selectSyncedCount(sourceId), [sourceId]);
+  // Cross-page fallback: load source block & its children from Dexie if not in active page's blockStore
+  const [remoteSource, setRemoteSource] = useState<any | null>(null);
+  const [remoteChildren, setRemoteChildren] = useState<any[]>([]);
+  const [checkedRemote, setCheckedRemote] = useState(false);
+
+  useEffect(() => {
+    if (isOriginal || storeSourceBlock || !sourceId) {
+      setRemoteSource(null);
+      setRemoteChildren([]);
+      setCheckedRemote(false);
+      return;
+    }
+    let cancelled = false;
+    const loadRemote = async () => {
+      try {
+        const key = useSecurityStore.getState().derivedKey;
+        const src = await db.blocks.get(sourceId);
+        if (!src || cancelled) {
+          if (!cancelled) setCheckedRemote(true);
+          return;
+        }
+        const kids = await db.blocks.where('parentId').equals(sourceId).toArray();
+        kids.sort((a, b) => compareSortOrder(a.sortOrder, b.sortOrder));
+        const decKids = await Promise.all(kids.map(async (b: any) => {
+          let content = b.content || '';
+          if (b._isEncrypted && key && typeof content === 'string' && SecurityService.isEncrypted(content)) {
+            content = (await SecurityService.decrypt(content, key)) ?? '🔒 Decryption Failed';
+          }
+          const properties = await resolveBlockProperties(b, key);
+          return { ...b, content, properties };
+        }));
+        if (!cancelled) {
+          setRemoteSource(src);
+          setRemoteChildren(decKids);
+          setCheckedRemote(true);
+        }
+      } catch {
+        if (!cancelled) setCheckedRemote(true);
+      }
+    };
+    loadRemote();
+    return () => { cancelled = true; };
+  }, [isOriginal, storeSourceBlock, sourceId]);
+
+  const sourceBlock = storeSourceBlock || remoteSource;
+  const childBlockIds = storeSourceBlock ? storeChildBlockIds : [];
+
+  // Memoized derivedCache selector (previously executed selectSyncedCount on every render inside useCallback)
+  const selectCount = useMemo(() => selectSyncedCount(sourceId), [sourceId]);
   const referenceCount = useBlockStore(selectCount);
 
   const handleCopySync = async () => {
@@ -64,7 +117,7 @@ export default function SyncedBlock({ block }: { block: any }) {
     }
   };
 
-  if (!sourceBlock && !isOriginal) {
+  if (!sourceBlock && !isOriginal && checkedRemote) {
     return (
       <div className="synced-container-block is-orphaned">
         <div className="synced-header">
@@ -113,7 +166,15 @@ export default function SyncedBlock({ block }: { block: any }) {
       </div>
 
       <div className="synced-content-area">
-        {childBlockIds.length === 0 ? (
+        {!storeSourceBlock && remoteChildren.length > 0 ? (
+          <div className="synced-remote-children" style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: '4px 8px' }}>
+            {remoteChildren.map((child) => (
+              <div key={child.id} className="block-text" style={{ fontSize: '14px', color: 'var(--text-primary)' }}>
+                {(child.content || '').replace(/<[^>]*>/g, '') || '\u00A0'}
+              </div>
+            ))}
+          </div>
+        ) : childBlockIds.length === 0 ? (
           <div
             className="block-text text-placeholder"
             style={{

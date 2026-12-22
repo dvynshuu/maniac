@@ -9,6 +9,7 @@ import { create } from 'zustand';
 import { db } from '../db/database';
 import { scheduleIdle, CancelFn } from '../utils/idleScheduler';
 import { SecurityService } from '../utils/securityService';
+import { batchDecrypt } from '../utils/cryptoWorker';
 import { useSecurityStore } from './securityStore';
 
 // Pending idle backlink indexing jobs: blockId -> CancelFn
@@ -37,6 +38,17 @@ export function scheduleIdleBacklinkIndex(
   }, delayMs);
 
   _pendingBacklinkIndexers.set(blockId, cancel);
+}
+
+export function cancelPendingBacklinkIndexers(): void {
+  for (const cancel of _pendingBacklinkIndexers.values()) {
+    try { cancel(); } catch { /* ignore */ }
+  }
+  _pendingBacklinkIndexers.clear();
+}
+
+export function clearBacklinkTargets(): void {
+  _blockTargets.clear();
 }
 
 export interface BacklinkDetail {
@@ -269,20 +281,30 @@ export const useBacklinkStore = create<BacklinkStore>((set, get) => ({
     const backlinkDetails: Record<string, BacklinkDetail[]> = {};
     const mentionRegex = /data-page-id="([^"]+)"/g;
 
-    for (const block of blocks) {
-      let content = block.content;
+    // Decrypt encrypted blocks in parallel batches to avoid serial startup stall
+    const decryptedContents = key
+      ? await batchDecrypt(
+          blocks,
+          key,
+          async (block, k) => {
+            const raw = block.content;
+            if (!raw || typeof raw !== 'string') return '';
+            if (!SecurityService.isEncrypted(raw)) return raw;
+            try {
+              return (await SecurityService.decrypt(raw, k)) ?? '';
+            } catch {
+              return '';
+            }
+          },
+          25
+        )
+      : blocks.map(b => (typeof b.content === 'string' && !SecurityService.isEncrypted(b.content) ? b.content : ''));
+
+    for (let i = 0; i < blocks.length; i++) {
+      const block = blocks[i];
+      const content = decryptedContents[i];
       const sourcePageId = block.pageId;
-      if (!content || !sourcePageId || typeof content !== 'string') continue;
-      if (SecurityService.isEncrypted(content)) {
-        if (!key) continue;
-        try {
-          const dec = await SecurityService.decrypt(content, key);
-          if (!dec) continue;
-          content = dec;
-        } catch {
-          continue;
-        }
-      }
+      if (!content || !sourcePageId) continue;
 
       const newTargets = new Set<string>();
       let match;

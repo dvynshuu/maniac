@@ -25,12 +25,9 @@ export default function SecurityTab() {
       const valid = await SecurityService.verifyPassword(currentPw, verifier);
       if (!valid) { setPwError('Current password is incorrect.'); setChangePwState('form'); return; }
 
-      // Create new verifier with new password
-      const newVerifier = await SecurityService.createVerifier(newPw);
-      localStorage.setItem('maniac_verifier', newVerifier);
-
-      // Re-derive keys
-      const newKeys = await SecurityService.deriveKeysFromPassword(newPw);
+      const currentKeys = await SecurityService.deriveKeysFromPassword(currentPw);
+      const { reencryptWorkspace } = await import('../../../utils/vaultMigration');
+      const newKeys = await reencryptWorkspace(currentKeys, newPw);
       useSecurityStore.getState().unlock(newKeys);
 
       setChangePwState('success');

@@ -58,9 +58,19 @@ export async function runNotionImportPipeline(
   const diagnostics = createDiagnostics();
 
   // ─── Phase 1: Archive Extraction & File Discovery ──────────────────
+  const MAX_ARCHIVE_BYTES = 250 * 1024 * 1024; // 250MB compressed guard
+  const MAX_ZIP_ENTRIES = 15000;
+  const archiveSize = file?.size ?? file?.byteLength ?? 0;
+  if (archiveSize > MAX_ARCHIVE_BYTES) {
+    throw new Error(`Archive exceeds maximum allowed size (${Math.round(archiveSize / 1024 / 1024)}MB > 250MB).`);
+  }
+
   onProgress({ phase: 'extracting', percent: 5, detail: 'Loading ZIP archive...' });
   const zip = await JSZip.loadAsync(file);
   const filePaths = Object.keys(zip.files);
+  if (filePaths.length > MAX_ZIP_ENTRIES) {
+    throw new Error(`Archive contains too many entries (${filePaths.length} > ${MAX_ZIP_ENTRIES}).`);
+  }
 
   // Detect if archive has a common root folder containing index.html
   let rootPrefix = '';

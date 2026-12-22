@@ -109,7 +109,8 @@ export function flushBroadcastOps(): void {
 
   for (const op of opsToBroadcast) {
     const entityId = op.entityId || op.payload?.id || op.payload?.blockId;
-    if (op.op === 'update' && (op.entityType === 'block' || op.type === 'block/update') && entityId) {
+    const opUpper = String(op.op || '').toUpperCase();
+    if (opUpper === 'UPDATE' && (op.entityType === 'block' || op.type === 'block/update') && entityId) {
       if (blockMap.has(entityId)) {
         const existing = blockMap.get(entityId);
         existing.payload = {

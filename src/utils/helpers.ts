@@ -120,17 +120,35 @@ export function buildPageTree(pages: Page[]): any[] {
 
 export type DebouncedFunction<T extends (...args: any[]) => any> = ((...args: Parameters<T>) => void) & {
   cancel: () => void;
+  flush: () => void;
 };
 
 export function debounce<T extends (...args: any[]) => any>(fn: T, ms = 300): DebouncedFunction<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastArgs: Parameters<T> | undefined;
   const debounced = (...args: Parameters<T>) => {
+    lastArgs = args;
     clearTimeout(timer);
-    timer = setTimeout(() => fn(...args), ms);
+    timer = setTimeout(() => {
+      const argsToCall = lastArgs;
+      timer = undefined;
+      lastArgs = undefined;
+      if (argsToCall !== undefined) fn(...argsToCall);
+    }, ms);
   };
   debounced.cancel = () => {
     clearTimeout(timer);
     timer = undefined;
+    lastArgs = undefined;
+  };
+  debounced.flush = () => {
+    if (timer !== undefined && lastArgs !== undefined) {
+      const argsToCall = lastArgs;
+      clearTimeout(timer);
+      timer = undefined;
+      lastArgs = undefined;
+      fn(...argsToCall);
+    }
   };
   return debounced;
 }

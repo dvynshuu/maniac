@@ -63,12 +63,12 @@ export function matchDatabases(indexEntries, csvPaths = [], diagnostics) {
       });
     }
 
-    // Collect child row pages from index.html if this is an inline database
-    if (entry.isInline && entry.childIds && entry.childIds.length > 0) {
+    // Collect child row pages from index.html for ALL databases (inline and full-page)
+    if (entry.childIds && entry.childIds.length > 0) {
       const dbRecord = matchedDbs.get(uuid);
       for (const childId of entry.childIds) {
         const childEntry = indexEntries.find(e => e.id === childId);
-        if (childEntry && childEntry.type === 'page') {
+        if (childEntry && childEntry.type === 'page' && !dbRecord.childRowEntries.some(r => r.id === childEntry.id)) {
           dbRecord.childRowEntries.push(childEntry);
         }
       }

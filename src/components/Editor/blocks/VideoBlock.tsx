@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Video as VideoIcon, ExternalLink, Trash2 } from 'lucide-react';
 import { useBlockStore } from '../../../stores/blockStore';
 import { storeBlob, loadBlobUrl, isBlobRef } from '../../../utils/blobService';
+import { safeUploadMediaFile, createDropHandlers } from '../../../utils/mediaUpload';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
 import { sanitizeUrl } from '../../../utils/sanitizer';
 
@@ -55,10 +56,9 @@ export default function VideoBlock({ block }: { block: any }) {
     }
   }, [block.properties?.caption]);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const ref = await storeBlob(file);
+  const uploadVideoFile = async (file?: File | null) => {
+    const ref = await safeUploadMediaFile(file, { acceptPrefix: 'video/', label: 'video' });
+    if (!ref || !file) return;
     engine.updateBlock(block.id, {
       properties: {
         ...block.properties,
@@ -69,6 +69,13 @@ export default function VideoBlock({ block }: { block: any }) {
       }
     });
   };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    await uploadVideoFile(e.target.files?.[0]);
+    if (e.target) e.target.value = '';
+  };
+
+  const dropHandlers = createDropHandlers((file) => { uploadVideoFile(file); });
 
   const handleUrlSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -201,7 +208,7 @@ export default function VideoBlock({ block }: { block: any }) {
   return (
     <div className="block-video-empty-wrapper">
       {!showUrlInput ? (
-        <div className="block-video-dropzone" onClick={() => fileInputRef.current?.click()}>
+        <div className="block-video-dropzone" onClick={() => fileInputRef.current?.click()} {...dropHandlers}>
           <VideoIcon size={26} className="text-tertiary" />
           <div className="block-video-dropzone-text">
             <span className="title">Upload a video</span>

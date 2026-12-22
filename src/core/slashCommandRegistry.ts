@@ -236,7 +236,7 @@ registerProvider({
         id: 'block:board_custom',
         type: 'database',
         label: 'Board / Habit Tracker',
-        description: 'Weekly habit tracker with anime covers, checkboxes & stats',
+        description: 'Kanban board, habit tracker & multi-view database',
         icon: 'Layout',
         category: 'Database',
         score: Math.max(boardScore, 85),
@@ -308,6 +308,101 @@ registerProvider({
   },
 });
 
+// ─── Safe Recursive-Descent Math Evaluator (no Function/eval) ──
+
+function safeEvalArithmetic(rawExpr: string): number | null {
+  const expr = rawExpr.replace(/,/g, '').replace(/\s+/g, '');
+  if (!expr || !/^[\d+\-*/%().^]+$/.test(expr)) return null;
+
+  let pos = 0;
+
+  const peek = () => expr[pos];
+  const consume = () => expr[pos++];
+
+  const parseExpression = (): number => {
+    let val = parseTerm();
+    while (peek() === '+' || peek() === '-') {
+      const op = consume();
+      const right = parseTerm();
+      val = op === '+' ? val + right : val - right;
+    }
+    return val;
+  };
+
+  const parseTerm = (): number => {
+    let val = parsePower();
+    while (peek() === '*' || peek() === '/' || peek() === '%') {
+      if (expr.slice(pos, pos + 2) === '**') break;
+      const op = consume();
+      const right = parsePower();
+      if (op === '*') val *= right;
+      else if (op === '/') {
+        if (right === 0) throw new Error('Division by zero');
+        val /= right;
+      } else {
+        if (right === 0) throw new Error('Modulo by zero');
+        val %= right;
+      }
+    }
+    return val;
+  };
+
+  const parsePower = (): number => {
+    const base = parseUnary();
+    if (peek() === '^') {
+      consume();
+      return Math.pow(base, parsePower());
+    }
+    if (expr.slice(pos, pos + 2) === '**') {
+      pos += 2;
+      return Math.pow(base, parsePower());
+    }
+    return base;
+  };
+
+  const parseUnary = (): number => {
+    if (peek() === '+') { consume(); return parseUnary(); }
+    if (peek() === '-') { consume(); return -parseUnary(); }
+    return parsePrimary();
+  };
+
+  const parsePrimary = (): number => {
+    if (peek() === '(') {
+      consume();
+      const inner = parseExpression();
+      if (consume() !== ')') throw new Error('Unmatched parenthesis');
+      return inner;
+    }
+    const start = pos;
+    let seenDot = false;
+    while (pos < expr.length) {
+      const ch = expr[pos];
+      if (ch >= '0' && ch <= '9') {
+        pos++;
+      } else if (ch === '.' && !seenDot) {
+        seenDot = true;
+        pos++;
+      } else {
+        break;
+      }
+    }
+    if (pos === start) throw new Error('Expected number');
+    const num = Number(expr.slice(start, pos));
+    if (!Number.isFinite(num)) throw new Error('Invalid number');
+    return num;
+  };
+
+  try {
+    const result = parseExpression();
+    if (pos !== expr.length || typeof result !== 'number' || !Number.isFinite(result)) {
+      return null;
+    }
+    return result;
+  } catch {
+    return null;
+  }
+}
+
 // 4. Quick Calculator & Math Provider
 registerProvider({
   id: 'quick-calc',
@@ -322,24 +417,19 @@ registerProvider({
 
     if (!expr || !/^[\d\s+\-*/%().,^]+$/.test(expr)) return [];
 
-    try {
-      const sanitized = expr.replace(/,/g, '');
-      const calcResult = Function(`'use strict'; return (${sanitized})`)();
-      if (typeof calcResult === 'number' && !isNaN(calcResult) && isFinite(calcResult)) {
-        const formatted = Math.round(calcResult * 10000) / 10000;
-        return [{
-          id: `calc:${formatted}`,
-          label: `${expr} = ${formatted}`,
-          description: 'Insert calculation result',
-          icon: 'Calculator',
-          category: 'Calculations',
-          score: 95,
-          action: 'insert_text',
-          insertText: String(formatted),
-        }];
-      }
-    } catch {
-      return [];
+    const calcResult = safeEvalArithmetic(expr);
+    if (calcResult !== null && !isNaN(calcResult) && isFinite(calcResult)) {
+      const formatted = Math.round(calcResult * 10000) / 10000;
+      return [{
+        id: `calc:${formatted}`,
+        label: `${expr} = ${formatted}`,
+        description: 'Insert calculation result',
+        icon: 'Calculator',
+        category: 'Calculations',
+        score: 95,
+        action: 'insert_text',
+        insertText: String(formatted),
+      }];
     }
     return [];
   },

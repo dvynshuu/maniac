@@ -127,7 +127,7 @@ function ActiveBlockEditor({
     newBlockType,
     backspaceAction,
     onEnter: (ed: any) => {
-      if (menusOpenRef.current) return false;
+      if (menusOpenRef.current) return true;
       if (onEnter) return onEnter(ed);
       return undefined;
     },
@@ -201,18 +201,41 @@ function ActiveBlockEditor({
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
 
+  const deleteTriggerRange = useCallback((triggers: string[]): number | null => {
+    if (!editor) return null;
+    const { state } = editor;
+    const { from } = state.selection;
+    const textBefore = state.doc.textBetween(0, from, '\n', '\0');
+    let bestOffset = -1;
+    for (const trig of triggers) {
+      const idx = textBefore.lastIndexOf(trig);
+      if (idx > bestOffset) bestOffset = idx;
+    }
+    if (bestOffset >= 0) {
+      const charsToDelete = textBefore.length - bestOffset;
+      const deleteFrom = Math.max(1, from - charsToDelete);
+      return deleteFrom;
+    }
+    return null;
+  }, [editor]);
+
   const handleSelectSlashItem = useCallback((type: string, options?: any) => {
     if (!editor) return;
-    const text = editor.getText();
-    const lastSlashIndex = text.lastIndexOf('/');
-    const beforeSlash = lastSlashIndex >= 0 ? text.substring(0, lastSlashIndex) : text;
-    const safeBeforeHtml = beforeSlash ? `<p>${escapeHtml(beforeSlash)}</p>` : '';
-    editor.commands.setContent(safeBeforeHtml, { emitUpdate: false });
-    engine.updateBlock(block.id, { content: safeBeforeHtml });
+    const { from } = editor.state.selection;
+    const deleteFrom = deleteTriggerRange(['/']);
+    const remainingText = deleteFrom !== null
+      ? editor.state.doc.textBetween(0, deleteFrom, '\n', '\0') + editor.state.doc.textBetween(from, editor.state.doc.content.size, '\n', '\0')
+      : editor.getText();
+
+    if (deleteFrom !== null) {
+      editor.chain().focus().deleteRange({ from: deleteFrom, to: from }).run();
+    }
+    const nextHtml = editor.getHTML();
+    engine.updateBlock(block.id, { content: nextHtml });
 
     if (options && options.action === 'create_columns') {
       engine.createColumns(block.id, options.count);
-      if (!beforeSlash || beforeSlash.trim() === '') {
+      if (!remainingText || remainingText.trim() === '') {
         engine.deleteBlock(block.id);
       }
     } else if (type) {
@@ -226,49 +249,49 @@ function ActiveBlockEditor({
       });
     }
     setShowSlashMenu(false);
-  }, [editor, block.id, block.pageId, engine, navigate]);
+  }, [editor, block.id, block.pageId, engine, navigate, deleteTriggerRange]);
 
   const handleSelectMention = useCallback((page: any) => {
     if (!editor) return;
-    const text = editor.getText();
-    const atIdx = text.lastIndexOf('@');
-    const bracketIdx = text.lastIndexOf('[[');
-    const slashIdx = text.lastIndexOf('/');
-    const lastTriggerIndex = Math.max(atIdx, bracketIdx, slashIdx);
-    const beforeTrigger = lastTriggerIndex >= 0 ? text.substring(0, lastTriggerIndex) : text;
+    const { from } = editor.state.selection;
+    const triggers = showSlashMenu ? ['/'] : ['@', '[['];
+    const deleteFrom = deleteTriggerRange(triggers);
 
     const safePageId = escapeHtml(page.id || '');
     const safeIcon = escapeHtml(page.icon || '📄');
     const safeTitle = escapeHtml(page.title || 'Untitled');
-    const mentionHtml = `<span class="mention-chip" data-mention="" data-page-id="${safePageId}" data-title="${safeTitle}" data-icon="${safeIcon}" contenteditable="false">${safeIcon} ${safeTitle}</span>`;
-    const newHtml = `<p>${escapeHtml(beforeTrigger)}${mentionHtml}&nbsp;</p>`;
+    const mentionHtml = `<span class="mention-chip" data-mention="" data-page-id="${safePageId}" data-title="${safeTitle}" data-icon="${safeIcon}" contenteditable="false">${safeIcon} ${safeTitle}</span>&nbsp;`;
 
-    editor.commands.setContent(newHtml, { emitUpdate: false });
-    engine.updateBlock(block.id, { content: newHtml });
+    const chain = editor.chain().focus();
+    if (deleteFrom !== null) {
+      chain.deleteRange({ from: deleteFrom, to: from });
+    }
+    chain.insertContent(mentionHtml).run();
+    engine.updateBlock(block.id, { content: editor.getHTML() });
     setShowMentionMenu(false);
     setShowSlashMenu(false);
-    editor.commands.focus('end');
-  }, [editor, block.id, engine]);
+  }, [editor, block.id, engine, deleteTriggerRange, showSlashMenu]);
 
   const handleSelectTransclusion = useCallback((targetBlock: any, snippet: string) => {
     if (!editor) return;
-    const text = editor.getText();
-    const lastTriggerIndex = text.lastIndexOf('((');
-    const beforeTrigger = lastTriggerIndex >= 0 ? text.substring(0, lastTriggerIndex) : text;
+    const { from } = editor.state.selection;
+    const deleteFrom = deleteTriggerRange(['((']);
 
     const rawSnippet = snippet.length > 50 ? `${snippet.substring(0, 47)}...` : snippet;
     const safeSnippet = escapeHtml(rawSnippet);
     const safeTargetId = escapeHtml(targetBlock.id || '');
     const safeTargetPageId = escapeHtml(targetBlock.pageId || '');
     const safeTargetType = escapeHtml(targetBlock.type || 'text');
-    const transclusionHtml = `<span class="transclusion-chip" data-transclusion="" data-block-id="${safeTargetId}" data-page-id="${safeTargetPageId}" data-text="${safeSnippet}" data-block-type="${safeTargetType}" contenteditable="false" title="Transcluded from ${safeTargetPageId}">⎘ ${safeSnippet}</span>`;
-    const newHtml = `<p>${escapeHtml(beforeTrigger)}${transclusionHtml}&nbsp;</p>`;
+    const transclusionHtml = `<span class="transclusion-chip" data-transclusion="" data-block-id="${safeTargetId}" data-page-id="${safeTargetPageId}" data-text="${safeSnippet}" data-block-type="${safeTargetType}" contenteditable="false" title="Transcluded from ${safeTargetPageId}">⎘ ${safeSnippet}</span>&nbsp;`;
 
-    editor.commands.setContent(newHtml, { emitUpdate: false });
-    engine.updateBlock(block.id, { content: newHtml });
+    const chain = editor.chain().focus();
+    if (deleteFrom !== null) {
+      chain.deleteRange({ from: deleteFrom, to: from });
+    }
+    chain.insertContent(transclusionHtml).run();
+    engine.updateBlock(block.id, { content: editor.getHTML() });
     setShowTransclusionMenu(false);
-    editor.commands.focus('end');
-  }, [editor, block.id, engine]);
+  }, [editor, block.id, engine, deleteTriggerRange]);
 
   if (!editor) return null;
 

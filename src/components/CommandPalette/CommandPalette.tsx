@@ -59,7 +59,9 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
                     // For plaintext we can use startsWithAnyOfIgnoreCase.
                     let rawMatches = [];
                     if (isEncrypted) {
-                        rawMatches = await db.blocks.where('words').anyOf(searchWords).limit(10).toArray();
+                        if (hmacKey) {
+                            rawMatches = await db.blocks.where('words').anyOf(searchWords).limit(10).toArray();
+                        }
                     } else {
                         rawMatches = await db.blocks.where('words').startsWithAnyOfIgnoreCase(searchWords).limit(10).toArray();
                     }
@@ -81,9 +83,10 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
                 const { SecurityService } = await import('../../utils/securityService');
                 const storePages = usePageStore.getState().pages;
 
-                const enriched = await Promise.all(matches.map(async (b) => {
+                const enrichedRaw = await Promise.all(matches.map(async (b) => {
                     const storePage = storePages.find(p => p.id === b.pageId);
                     const page = storePage || (await db.pages.get(b.pageId));
+                    if (!page || page.isArchived) return null;
                     let pageTitle = page?.title || 'Untitled';
                     if (!storePage && page?._isEncrypted && derivedKey && typeof page.title === 'string' && SecurityService.isEncrypted(page.title)) {
                         try {
@@ -119,6 +122,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
                         resultType: 'block',
                     };
                 }));
+                const enriched = enrichedRaw.filter(Boolean);
                 if (!cancelled) {
                     setBlockResults(enriched);
                 }

@@ -19,7 +19,8 @@ import { useBlockStore } from '../stores/blockStore';
 import { BLOCK_TYPES } from '../utils/constants';
 import { useChildBlockIds } from './useChildBlockIds';
 
-// ─── Module-level height cache ──────────────────────────────────
+// ─── Module-level height cache (bounded LRU) ────────────────────
+const MAX_HEIGHT_CACHE = 2000;
 const heightCache = new Map<string, number>();
 
 export function getCachedHeight(blockId: string): number {
@@ -27,7 +28,14 @@ export function getCachedHeight(blockId: string): number {
 }
 
 export function setCachedHeight(blockId: string, height: number): void {
-  if (height > 0) heightCache.set(blockId, height);
+  if (height <= 0) return;
+  if (heightCache.has(blockId)) {
+    heightCache.delete(blockId);
+  } else if (heightCache.size >= MAX_HEIGHT_CACHE) {
+    const oldest = heightCache.keys().next().value;
+    if (oldest !== undefined) heightCache.delete(oldest);
+  }
+  heightCache.set(blockId, height);
 }
 
 export interface VirtualizerApi {
@@ -107,7 +115,7 @@ export function useBlockVirtualizer(
       prevIds.length !== blockIds.length ||
       prevIds.some((id, idx) => id !== blockIds[idx]);
 
-    if (isDifferentPage && idsChanged) {
+    if (isDifferentPage) {
       lastResetPageIdRef.current = pageId;
 
       // Clear stale state from previous page unconditionally so switching to <20-block pages doesn't retain stale IDs
@@ -185,7 +193,7 @@ export function useBlockVirtualizer(
               if (!unmountTimersRef.current.has(blockId)) {
                 const timer = setTimeout(() => {
                   unmountTimersRef.current.delete(blockId);
-                  if (renderSet.has(blockId) && blockId !== useBlockStore.getState().focusBlockId) {
+                  if (renderSet.has(blockId) && !pinnedRef.current.has(blockId) && blockId !== useBlockStore.getState().focusBlockId) {
                     renderSet.delete(blockId);
                     notify();
                   }
@@ -286,6 +294,15 @@ export function useBlockVisible(blockId: string): boolean {
   const childIds = useChildBlockIds(blockId);
   const needsPinning = type === BLOCK_TYPES.EMBED || 
                        type === BLOCK_TYPES.TRACKER ||
+                       type === BLOCK_TYPES.DATABASE ||
+                       type === BLOCK_TYPES.LINKED_DATABASE ||
+                       type === BLOCK_TYPES.TABLE ||
+                       type === BLOCK_TYPES.AUDIO ||
+                       type === BLOCK_TYPES.VIDEO ||
+                       type === BLOCK_TYPES.PDF ||
+                       type === BLOCK_TYPES.CODE ||
+                       type === BLOCK_TYPES.DIAGRAM ||
+                       type === BLOCK_TYPES.MATH ||
                        type === BLOCK_TYPES.COLUMN_LIST ||
                        type === BLOCK_TYPES.COLUMN ||
                        type === BLOCK_TYPES.WIDGET ||

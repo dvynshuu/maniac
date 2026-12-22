@@ -9,6 +9,8 @@ import StatusDropdown from './StatusDropdown';
 import RelationPickerModal from './RelationPickerModal';
 import DatePicker from './DatePicker';
 import { useDatabaseStore } from '../../stores/databaseStore';
+import { useSecurityStore } from '../../stores/securityStore';
+import { resolveBlockProperties } from '../../utils/vaultMigration';
 import { db } from '../../db/database';
 import { resolvePropertyValue } from '../../core/queryEngine';
 
@@ -239,9 +241,12 @@ export default function CellRenderer({
     if (property.type === PROPERTY_TYPES.RELATION && relatedDatabaseId) {
       const store = useDatabaseStore.getState();
       if (!store.databases[relatedDatabaseId]) {
-        db.blocks.get(relatedDatabaseId).then(block => {
+        db.blocks.get(relatedDatabaseId).then(async block => {
           if (block) {
-            store.initializeDatabase(relatedDatabaseId, block.properties?.schema || [], []);
+            const props = await resolveBlockProperties(block, useSecurityStore.getState().derivedKey);
+            if (!block._isEncrypted || Object.keys(props).length > 0) {
+              store.initializeDatabase(relatedDatabaseId, Array.isArray(props.schema) ? props.schema : [], []);
+            }
           }
         });
       }
@@ -251,9 +256,12 @@ export default function CellRenderer({
       const relProp = currentSchema.find(p => p.id === relationPropertyId);
       const relDbId = relProp?.config?.relatedDatabaseId;
       if (relDbId && !store.databases[relDbId]) {
-        db.blocks.get(relDbId).then(block => {
+        db.blocks.get(relDbId).then(async block => {
           if (block) {
-            store.initializeDatabase(relDbId, block.properties?.schema || [], []);
+            const props = await resolveBlockProperties(block, useSecurityStore.getState().derivedKey);
+            if (!block._isEncrypted || Object.keys(props).length > 0) {
+              store.initializeDatabase(relDbId, Array.isArray(props.schema) ? props.schema : [], []);
+            }
           }
         });
       }

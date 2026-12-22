@@ -53,16 +53,25 @@ function validateBlock(block: any): Record<string, any> | null {
 function validateTracker(tracker: any): Record<string, any> | null {
   if (!tracker || typeof tracker !== 'object') return null;
   if (!isValidString(tracker.id)) return null;
+
+  const isEncrypted = isValidBoolean(tracker._isEncrypted) ? tracker._isEncrypted : SecurityService.isEncrypted(tracker.name);
+  const safeName = isValidString(tracker.name)
+    ? (isEncrypted ? tracker.name : sanitize(tracker.name))
+    : 'Untitled Tracker';
+  const safeFields = isEncrypted && typeof tracker.fields === 'string'
+    ? tracker.fields
+    : (Array.isArray(tracker.fields) ? tracker.fields.filter(f => f && typeof f === 'object') : []);
   
   return {
     id: tracker.id,
-    name: isValidString(tracker.name) ? sanitize(tracker.name) : 'Untitled Tracker',
-    description: isValidString(tracker.description) ? sanitize(tracker.description) : '',
+    name: safeName,
+    description: isValidString(tracker.description) ? (isEncrypted ? tracker.description : sanitize(tracker.description)) : '',
     icon: isValidString(tracker.icon) ? sanitize(tracker.icon) : '📊',
-    fields: Array.isArray(tracker.fields) ? tracker.fields.filter(f => f && typeof f === 'object') : [],
+    fields: safeFields,
     viewType: isValidString(tracker.viewType) ? sanitize(tracker.viewType) : 'table',
     createdAt: isValidNumber(tracker.createdAt) ? tracker.createdAt : Date.now(),
     updatedAt: isValidNumber(tracker.updatedAt) ? tracker.updatedAt : Date.now(),
+    ...(isEncrypted ? { _isEncrypted: true } : {}),
   };
 }
 
@@ -70,13 +79,19 @@ function validateTrackerEntry(entry: any): Record<string, any> | null {
   if (!entry || typeof entry !== 'object') return null;
   if (!isValidString(entry.id)) return null;
   if (!isValidString(entry.trackerId)) return null;
+
+  const isEncrypted = isValidBoolean(entry._isEncrypted) ? entry._isEncrypted : SecurityService.isEncrypted(entry.data);
+  const safeData = isEncrypted && typeof entry.data === 'string'
+    ? entry.data
+    : ((entry.data && typeof entry.data === 'object' && !Array.isArray(entry.data)) ? sanitizeObject(entry.data) : {});
   
   return {
     id: entry.id,
     trackerId: entry.trackerId,
-    data: (entry.data && typeof entry.data === 'object' && !Array.isArray(entry.data)) ? sanitizeObject(entry.data) : {},
+    data: safeData,
     createdAt: isValidNumber(entry.createdAt) ? entry.createdAt : Date.now(),
     updatedAt: isValidNumber(entry.updatedAt) ? entry.updatedAt : Date.now(),
+    ...(isEncrypted ? { _isEncrypted: true } : {}),
   };
 }
 
@@ -120,6 +135,7 @@ export interface BackupValidationResult {
   blocks: any[];
   databaseRows: any[];
   databaseCells: any[];
+  relations: any[];
   trackers: any[];
   entries: any[];
   blobs: any[];
@@ -136,8 +152,11 @@ export function validateBackupData(file: { size: number; name?: string }, data: 
     throw new Error('Invalid backup format: root must be an object.');
   }
 
-  if (data.version && data.version > 1) {
-    throw new Error(`Unsupported schema version: ${data.version}. Please upgrade your application.`);
+  if (data.version !== undefined && data.version !== null && data.version !== '') {
+    const ver = Number(data.version);
+    if (Number.isNaN(ver) || ver > 2) {
+      throw new Error(`Unsupported schema version: ${data.version}. Please upgrade your application.`);
+    }
   }
 
   const MAX_RECORDS = 50000;
@@ -158,6 +177,7 @@ export function validateBackupData(file: { size: number; name?: string }, data: 
     blocks: [],
     databaseRows: [],
     databaseCells: [],
+    relations: [],
     trackers: [],
     entries: [],
     blobs: [],
@@ -213,14 +233,35 @@ export function validateBackupData(file: { size: number; name?: string }, data: 
     }
   }
 
+  if (Array.isArray(data.relations)) {
+    for (const rel of data.relations) {
+      if (rel && typeof rel.edgeId === 'string' && typeof rel.fromId === 'string' && typeof rel.toId === 'string') {
+        result.relations.push({
+          edgeId: rel.edgeId,
+          fromEntity: isValidString(rel.fromEntity) ? rel.fromEntity : undefined,
+          fromId: rel.fromId,
+          toEntity: isValidString(rel.toEntity) ? rel.toEntity : undefined,
+          toId: rel.toId,
+          relationType: isValidString(rel.relationType) ? sanitize(rel.relationType) : 'link',
+          metadata: (rel.metadata && typeof rel.metadata === 'object' && !Array.isArray(rel.metadata)) ? sanitizeObject(rel.metadata) : {},
+        });
+      } else {
+        result.quarantined.push({ type: 'relation', raw: rel });
+      }
+    }
+  }
+
   if (Array.isArray(data.blobs)) {
     for (const b of data.blobs) {
-      if (b && typeof b.hash === 'string' && typeof b.base64 === 'string') {
+      if (b && typeof b.hash === 'string' && typeof b.base64 === 'string' && b.base64.startsWith('data:')) {
+        const isEnc = Boolean(b._isEncrypted && Array.isArray(b.iv) && b.iv.length > 0);
         result.blobs.push({
           hash: b.hash,
           base64: b.base64,
           mimeType: typeof b.mimeType === 'string' ? b.mimeType : 'application/octet-stream',
-          createdAt: typeof b.createdAt === 'number' ? b.createdAt : Date.now()
+          size: typeof b.size === 'number' ? b.size : undefined,
+          createdAt: typeof b.createdAt === 'number' ? b.createdAt : Date.now(),
+          ...(isEnc ? { _isEncrypted: true, iv: b.iv } : {}),
         });
       } else {
         result.quarantined.push({ type: 'blob', raw: b });

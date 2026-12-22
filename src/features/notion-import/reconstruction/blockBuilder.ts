@@ -92,7 +92,7 @@ export function buildAllBlocks(pages, contentMap, databaseBlocks = []) {
               parentId: block.parentId || null,
               type: 'linked_database',
               content: matchingDb.content || '',
-              properties: { sourceDatabaseId: matchingDb.id },
+              properties: { databaseId: matchingDb.id },
               sortOrder: block.sortOrder,
               orderKey: block.sortOrder,
               version: '1',

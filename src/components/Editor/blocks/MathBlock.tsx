@@ -30,12 +30,33 @@ export default function MathBlock({ block }: { block: any }) {
   const engine = useEditorEngine(block.pageId);
   const focusBlockId = useBlockStore(s => s.focusBlockId);
 
-  // Sync with block content changes
+  const formulaRef = useRef(formula);
+  formulaRef.current = formula;
+  const isEditingRef = useRef(isEditing);
+  isEditingRef.current = isEditing;
+  const blockContentRef = useRef(block.content);
+  blockContentRef.current = block.content;
+  const engineRef = useRef(engine);
+  engineRef.current = engine;
+  const blockIdRef = useRef(block.id);
+  blockIdRef.current = block.id;
+
+  // Sync with external block content changes (never clobber active typing)
   useEffect(() => {
+    if (isEditingRef.current) return;
     if (block.content !== formula) {
       setFormula(block.content || '');
     }
   }, [block.content]);
+
+  // Flush unsaved formula edits on unmount
+  useEffect(() => {
+    return () => {
+      if (isEditingRef.current && formulaRef.current !== blockContentRef.current) {
+        engineRef.current.updateBlock(blockIdRef.current, { content: formulaRef.current });
+      }
+    };
+  }, []);
 
   // Focus management
   useEffect(() => {
@@ -173,6 +194,12 @@ export default function MathBlock({ block }: { block: any }) {
               value={formula}
               onChange={(e) => setFormula(e.target.value)}
               onKeyDown={handleKeyDown}
+              onBlur={(e) => {
+                // Keep editing when clicking preset chips or Done button inside the tray
+                const nextTarget = e.relatedTarget as HTMLElement | null;
+                if (nextTarget?.closest('.block-math-editor-tray')) return;
+                handleSave();
+              }}
               placeholder="Enter LaTeX formula, e.g. \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a} ..."
               rows={Math.max(2, (formula.split('\n') || []).length)}
               className="math-input-textarea"
@@ -200,6 +227,12 @@ export default function MathBlock({ block }: { block: any }) {
         <div 
           className="math-preview-card"
           onClick={() => setIsEditing(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setIsEditing(true);
+            }
+          }}
           role="button"
           tabIndex={0}
           title="Click to edit formula"

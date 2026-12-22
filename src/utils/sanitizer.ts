@@ -20,7 +20,7 @@ if (purify && typeof purify.addHook === 'function') {
 
 const SAFE_FALLBACK_STRIP_TAGS = /<\/?(script|style|iframe|form|input|button|svg|math|object|embed|base)\b[^>]*>/gi;
 const SAFE_FALLBACK_HANDLERS = /\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
-const SAFE_FALLBACK_PROTO = /(href|src|action|data)\s*=\s*(["'])\s*(?:javascript|vbscript|data):[^"']*\2/gi;
+const SAFE_FALLBACK_PROTO = /(href|src|action|data)\s*=\s*(?:(["'])\s*(?:javascript|vbscript|data):[^"']*\2|(?:javascript|vbscript|data):[^\s>]+)/gi;
 
 function fallbackSanitizeHtml(html: string): string {
   return html
@@ -46,9 +46,10 @@ export const sanitize = (html: any): string => {
       'h1', 'h2', 'h3', 'ul', 'ol', 'li', 'blockquote', 'img', 'div', 'p'
     ],
     ALLOWED_ATTR: [
-      'href', 'target', 'src', 'alt', 'class', 'data-page-id',
+      'href', 'target', 'rel', 'src', 'alt', 'class', 'contenteditable', 'data-page-id',
       'data-mention', 'data-transclusion', 'data-block-id', 'data-text',
-      'data-block-type', 'data-title', 'data-icon', 'data-db-chip', 'data-backlink'
+      'data-block-type', 'data-title', 'data-icon', 'data-db-chip', 'data-db-id',
+      'data-label', 'data-backlink'
     ],
     ADD_ATTR: ['target'],
     FORBID_TAGS: ['script', 'style', 'iframe', 'form', 'input', 'button', 'svg', 'math', 'object', 'embed', 'base'],
@@ -60,7 +61,11 @@ export const sanitize = (html: any): string => {
 export const content_sanitizer = sanitize;
 
 const URL_PROPERTY_KEYS = new Set(['url', 'src', 'href', 'coverimage', 'favicon', 'thumbnail']);
-const RAW_TEXT_PROPERTY_KEYS = new Set(['code', 'formula', 'question', 'answer', 'clozetext']);
+const RAW_TEXT_PROPERTY_KEYS = new Set([
+  'code', 'formula', 'question', 'answer', 'clozetext',
+  'caption', 'buttonlabel', 'templatetitle', 'name', 'label', 'language', 'diagramtype', 'emoji'
+]);
+const ALLOWED_URL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:', 'blob:']);
 
 function isUrlPropertyKey(key: string): boolean {
   const lower = key.toLowerCase();
@@ -103,7 +108,7 @@ export const sanitizeObject = (obj: any): any => {
 };
 
 /**
- * Sanitizes URLs to prevent javascript:/data:/vbscript: execution.
+ * Sanitizes URLs using an explicit protocol allowlist (http, https, mailto, tel, blob, and relative URLs).
  */
 export const sanitizeUrl = (url: any): string => {
   if (typeof url !== 'string') return '#';
@@ -113,23 +118,30 @@ export const sanitizeUrl = (url: any): string => {
 
   // Strip ASCII control characters and whitespace before scheme checks to block java\tscript: bypasses
   const normalizedForCheck = trimmedUrl.replace(/[\u0000-\u0020\u007f]+/g, '');
-  if (/^(javascript|vbscript|data):/i.test(normalizedForCheck)) {
-    return '#';
+  if (!normalizedForCheck) return '#';
+
+  // Allow safe relative paths & hash fragments
+  if (
+    normalizedForCheck.startsWith('/') && !normalizedForCheck.startsWith('//') ||
+    normalizedForCheck.startsWith('./') ||
+    normalizedForCheck.startsWith('../') ||
+    normalizedForCheck.startsWith('#') ||
+    normalizedForCheck.startsWith('?')
+  ) {
+    return trimmedUrl;
   }
 
   try {
     const origin = typeof window !== 'undefined' && window.location ? window.location.origin : 'http://localhost';
     const parsed = new URL(trimmedUrl, origin);
     const protocol = parsed.protocol.toLowerCase();
-    
-    if (['javascript:', 'vbscript:', 'data:'].includes(protocol)) {
-      return '#';
-    }
-  } catch {
-    if (/^(javascript|vbscript|data):/i.test(normalizedForCheck)) {
-      return '#';
-    }
-  }
 
-  return trimmedUrl;
+    if (!ALLOWED_URL_PROTOCOLS.has(protocol)) {
+      return '#';
+    }
+    // Reject protocol-relative bypasses like //evil.com if caller intended relative? Keep standard http/https.
+    return trimmedUrl;
+  } catch {
+    return '#';
+  }
 };

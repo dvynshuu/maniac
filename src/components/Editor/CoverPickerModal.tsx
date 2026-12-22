@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react';
 import { X, Upload, Sparkles, Image as ImageIcon } from 'lucide-react';
-import { storeBlob } from '../../utils/blobService';
+import { safeUploadMediaFile } from '../../utils/mediaUpload';
 import { sanitizeUrl } from '../../utils/sanitizer';
 
 const COVER_PRESETS = [
@@ -39,13 +39,14 @@ export default function CoverPickerModal({ onSelectCover, onClose }) {
     if (!file) return;
     setIsUploading(true);
     try {
-      const ref = await storeBlob(file);
-      onSelectCover(ref);
-      onClose();
-    } catch (err) {
-      console.error('Failed to upload cover:', err);
+      const ref = await safeUploadMediaFile(file, { acceptPrefix: 'image/', label: 'cover image' });
+      if (ref) {
+        onSelectCover(ref);
+        onClose();
+      }
     } finally {
       setIsUploading(false);
+      if (e.target) e.target.value = '';
     }
   };
 

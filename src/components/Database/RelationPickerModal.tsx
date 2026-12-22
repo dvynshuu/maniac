@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Search, X, Check, Database, Plus, ExternalLink, ArrowRightLeft } from 'lucide-react';
 import { useDatabaseStore } from '../../stores/databaseStore';
+import { useSecurityStore } from '../../stores/securityStore';
+import { resolveBlockProperties } from '../../utils/vaultMigration';
 import { useBlockStore } from '../../stores/blockStore';
 import { db } from '../../db/database';
 
@@ -43,12 +45,13 @@ export default function RelationPickerModal({
   useEffect(() => {
     if (!relatedDatabaseId) return;
 
-    db.blocks.get(relatedDatabaseId).then(block => {
+    db.blocks.get(relatedDatabaseId).then(async block => {
       if (block) {
-        setTargetDbBlock(block);
+        const props = await resolveBlockProperties(block, useSecurityStore.getState().derivedKey);
+        setTargetDbBlock({ ...block, properties: props });
         const store = useDatabaseStore.getState();
-        if (!store.databases[relatedDatabaseId]) {
-          store.initializeDatabase(relatedDatabaseId, block.properties?.schema || [], []);
+        if (!store.databases[relatedDatabaseId] && (!block._isEncrypted || Object.keys(props).length > 0)) {
+          store.initializeDatabase(relatedDatabaseId, Array.isArray(props.schema) ? props.schema : [], []);
         }
       }
     }).catch(err => console.error('Failed to load target database block:', err));

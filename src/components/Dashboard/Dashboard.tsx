@@ -293,13 +293,12 @@ function WorkspaceTab({ pages, navigate }: WorkspaceTabProps) {
           ? favorites.slice(0, 5) 
           : [...activePages].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 4);
 
-        // Recent: ordered by updatedAt descending
+        // Recent: ordered by updatedAt descending (Dexie .sortBy ignores a preceding .reverse())
         const recent = await db.pages
           .filter(p => !p.isArchived && !p.isDatabaseRow)
-          .reverse()
           .sortBy('updatedAt');
 
-        const recentList = recent.slice(0, 6);
+        const recentList = recent.reverse().slice(0, 6);
 
         // Title Decryption Helper
         const decryptPageList = async (list: any[]) => {

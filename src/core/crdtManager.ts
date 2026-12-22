@@ -1,6 +1,8 @@
 import * as Y from 'yjs';
 import { db } from '../db/database';
 import { dispatch } from './commandBus';
+import { useSecurityStore } from '../stores/securityStore';
+import { encryptBlobTransferable, decryptBlobTransferable } from '../utils/cryptoWorker';
 
 // In-memory LRU cache of Y.Docs per pageId (max 5 documents to prevent memory growth)
 const MAX_CACHED_DOCS = 5;
@@ -72,6 +74,36 @@ function evictOldestDocs(preservePageId) {
   }
 }
 
+export function clearAllCrdtDocs() {
+  for (const timer of _pendingBatchTimers.values()) {
+    clearTimeout(timer);
+  }
+  _pendingBatchTimers.clear();
+  _pendingBatchedUpdates.clear();
+
+  for (const timer of _compactionTimers.values()) {
+    clearTimeout(timer);
+  }
+  _compactionTimers.clear();
+
+  for (const item of _docs.values()) {
+    item.destroyed = true;
+    try {
+      if (item.doc && typeof item.doc.destroy === 'function') {
+        item.doc.destroy();
+      }
+    } catch { /* ignore */ }
+  }
+  _docs.clear();
+  _updateCounts.clear();
+}
+
+export function flushAllPendingUpdates() {
+  for (const pageId of Array.from(_pendingBatchedUpdates.keys())) {
+    flushPendingUpdates(pageId);
+  }
+}
+
 /**
  * Compact all historical CRDT updates for a page into a single snapshot.
  */
@@ -85,17 +117,29 @@ export async function compactCrdtUpdates(pageId, doc, existingUpdates = null) {
     const updatesToDelete = existingUpdates || await db.crdt_updates.where('pageId').equals(pageId).toArray();
     const idsToDelete = updatesToDelete.map(u => u.id).filter(Boolean);
 
+    const key = useSecurityStore.getState().derivedKey;
+    let storedRecord: any = {
+      id: snapshotId,
+      pageId,
+      update: snapshot,
+      timestamp: now,
+      isSnapshot: true,
+    };
+    if (key) {
+      const enc = await encryptBlobTransferable(snapshot, key);
+      storedRecord = {
+        ...storedRecord,
+        update: new Uint8Array(enc.buffer),
+        iv: Array.from(enc.iv),
+        _isEncrypted: true,
+      };
+    }
+
     await db.transaction('rw', db.crdt_updates, async () => {
       if (idsToDelete.length > 0) {
         await db.crdt_updates.bulkDelete(idsToDelete);
       }
-      await db.crdt_updates.put({
-        id: snapshotId,
-        pageId,
-        update: snapshot,
-        timestamp: now,
-        isSnapshot: true,
-      });
+      await db.crdt_updates.put(storedRecord);
     });
     _updateCounts.set(pageId, 0);
     console.debug(`[CRDT] Compacted ${idsToDelete.length} updates for page "${pageId}" into a single snapshot.`);
@@ -139,14 +183,32 @@ export function getCrdtDoc(pageId) {
   _docs.set(pageId, docEntry);
   _updateCounts.set(pageId, 0);
 
-  // Load existing updates from DB async
-  db.crdt_updates.where('pageId').equals(pageId).sortBy('timestamp').then(updates => {
+  // Load existing updates from DB async (decrypting encrypted deltas when key is present)
+  db.crdt_updates.where('pageId').equals(pageId).sortBy('timestamp').then(async updates => {
     if (docEntry.destroyed) return;
     if (updates.length > 0) {
+      const key = useSecurityStore.getState().derivedKey;
+      const decryptedUpdates: Uint8Array[] = [];
+      for (const u of updates) {
+        try {
+          if ((u as any)._isEncrypted && (u as any).iv && key) {
+            const raw = u.update instanceof Uint8Array
+              ? u.update.buffer.slice(u.update.byteOffset, u.update.byteOffset + u.update.byteLength)
+              : u.update;
+            const dec = await decryptBlobTransferable(raw, new Uint8Array((u as any).iv), key);
+            decryptedUpdates.push(new Uint8Array(dec.buffer));
+          } else if (u.update && !(u as any)._isEncrypted) {
+            decryptedUpdates.push(u.update instanceof Uint8Array ? u.update : new Uint8Array(u.update));
+          }
+        } catch (e) {
+          console.error('[CRDT] Failed to decrypt update from DB', e);
+        }
+      }
+      if (docEntry.destroyed) return;
       doc.transact(() => {
-        updates.forEach(u => {
+        decryptedUpdates.forEach(buf => {
           try {
-            Y.applyUpdate(doc, u.update, 'local-db');
+            Y.applyUpdate(doc, buf, 'local-db');
           } catch (e) {
             console.error('[CRDT] Failed to apply update from DB', e);
           }

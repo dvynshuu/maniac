@@ -187,6 +187,9 @@ export class Transaction {
       const lastOp = this.ops[this.ops.length - 1];
       lastOp.payload.id = newId;
       lastOp.payload.content = block.content;
+      if (Array.isArray(block.richText)) {
+        lastOp.payload.richText = JSON.parse(JSON.stringify(block.richText));
+      }
     }
 
     return this;
@@ -194,12 +197,15 @@ export class Transaction {
 
   createColumns(parentId: string | null, afterBlockId: string | null, count = 2): this {
     const columnListId = createId();
-    
-    this.createBlock('column_list', parentId, afterBlockId);
+    const safeCount = Math.max(1, count);
+    const ratio = Number((1 / safeCount).toFixed(4));
+    const columnRatios = Array.from({ length: safeCount }, () => ratio);
+
+    this.createBlock('column_list', parentId, afterBlockId, { columnRatios });
     this.ops[this.ops.length - 1].payload.id = columnListId;
 
     let lastColId: string | null = null;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < safeCount; i++) {
       const colId = createId();
       const textBlockId = createId();
 

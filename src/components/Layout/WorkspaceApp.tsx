@@ -4,14 +4,16 @@ import { seedDefaultData } from '../../db/database';
 import { usePageStore } from '../../stores/pageStore';
 import { useTrackerStore } from '../../stores/trackerStore';
 import { useUIStore } from '../../stores/uiStore';
-import { useSecurityStore } from '../../stores/securityStore';
-import { useIntelligenceStore } from '../../stores/intelligenceStore';
-import { useBacklinkStore } from '../../stores/backlinkStore';
+import { useSecurityStore, registerLockCleanup } from '../../stores/securityStore';
+import { useIntelligenceStore, cancelPendingFlashcardSync } from '../../stores/intelligenceStore';
+import { useBacklinkStore, cancelPendingBacklinkIndexers, clearBacklinkTargets } from '../../stores/backlinkStore';
 import { useCrossTabSync } from '../../hooks/useCrossTabSync';
-import { undo, redo } from '../../core/commandBus';
+import { undo, redo, clearHistory, persistenceWorker } from '../../core/commandBus';
 import { startCompaction, stopCompaction } from '../../core/sortKeyCompaction';
 import { terminateWorker } from '../../core/transformWorker';
-import { persistenceWorker } from '../../core/commandBus';
+import { clearAllCrdtDocs } from '../../core/crdtManager';
+import { IntelligenceService } from '../../utils/intelligenceService';
+import { revokeAllBlobUrls } from '../../utils/blobService';
 import AppLayout from './AppLayout';
 import CommandPalette from '../CommandPalette/CommandPalette';
 import ManiacLogo from '../Common/ManiacLogo';
@@ -29,6 +31,7 @@ import '../../core/commandHandlers';
 const PageEditor = lazy(() => import('../Editor/PageEditor'));
 const Dashboard = lazy(() => import('../Dashboard/Dashboard'));
 const NotionImportModal = lazy(() => import('../Settings/NotionImportModal'));
+const SettingsModal = lazy(() => import('../Settings/SettingsModal').then(m => ({ default: m.SettingsModal })));
 
 function LoadingFallback() {
   return (
@@ -53,6 +56,8 @@ export default function WorkspaceApp() {
   const loadTrackers = useTrackerStore((s) => s.loadTrackers);
   const commandPaletteOpen = useUIStore((s) => s.commandPaletteOpen);
   const closeCommandPalette = useUIStore((s) => s.closeCommandPalette);
+  const activeModal = useUIStore((s) => s.modal);
+  const closeModal = useUIStore((s) => s.closeModal);
 
   const isLocked = useSecurityStore(s => s.isLocked);
 
@@ -60,6 +65,9 @@ export default function WorkspaceApp() {
   const theme = useSettingsStore(s => s.theme);
   const fontFamily = useSettingsStore(s => s.fontFamily);
   const fontSize = useSettingsStore(s => s.fontSize);
+  const autoLockEnabled = useSettingsStore(s => s.autoLockEnabled);
+  const autoLockTimeout = useSettingsStore(s => s.autoLockTimeout);
+  const lockOnClose = useSettingsStore(s => s.lockOnClose);
 
   useEffect(() => {
     const applyTheme = (t) => {
@@ -101,27 +109,97 @@ export default function WorkspaceApp() {
   // Cross-tab sync
   useCrossTabSync();
 
+  // Register synchronous lock cleanups so zero decrypted state survives in memory
   useEffect(() => {
+    return registerLockCleanup(() => {
+      stopCompaction();
+      persistenceWorker.postMessage({ type: 'FORCE_FLUSH' });
+      clearHistory();
+      clearAllCrdtDocs();
+      cancelPendingFlashcardSync();
+      cancelPendingBacklinkIndexers();
+      clearBacklinkTargets();
+      IntelligenceService.invalidateCache();
+      revokeAllBlobUrls();
+      usePageStore.setState(s => ({ pages: [], archivedPages: [], currentPageId: null, lastLoadId: (s.lastLoadId || 0) + 1 }));
+      useTrackerStore.setState({ trackers: [], entries: [], currentTrackerId: null });
+      useIntelligenceStore.setState({
+        nextActions: [],
+        forgetting: { stalePages: [], abandonedTodos: [] },
+        weeklyFocus: null,
+        flashcards: [],
+      });
+      useBacklinkStore.setState({ forwardLinks: {}, backwardLinks: {}, backlinkDetails: {} });
+    });
+  }, []);
+
+  // Initialize workspace ONLY after unlock
+  useEffect(() => {
+    if (isLocked) return;
+    let cancelled = false;
     const init = async () => {
       await seedDefaultData();
-      if (!isLocked) {
-        await loadPages();
-        await loadTrackers();
-        await useBacklinkStore.getState().rebuildIndex();
-        await useIntelligenceStore.getState().analyze();
-        // Start background performance services
-        startCompaction();
-      }
+      if (cancelled) return;
+      await loadPages();
+      await loadTrackers();
+      await useBacklinkStore.getState().rebuildIndex();
+      await useIntelligenceStore.getState().analyze();
+      if (!cancelled) startCompaction();
     };
     init();
 
     return () => {
-      // Cleanup performance services on unmount
+      cancelled = true;
       stopCompaction();
-      terminateWorker();
-      persistenceWorker.postMessage({ type: 'FORCE_FLUSH' });
     };
-  }, [isLocked]);
+  }, [isLocked, loadPages, loadTrackers]);
+
+  // Teardown background workers strictly on WorkspaceApp unmount
+  useEffect(() => {
+    return () => {
+      stopCompaction();
+      persistenceWorker.postMessage({ type: 'FORCE_FLUSH' });
+      terminateWorker();
+    };
+  }, []);
+
+  // Auto-lock after configured inactivity period
+  useEffect(() => {
+    if (isLocked || !autoLockEnabled) return;
+    const timeoutMs = Math.max(1, Number(autoLockTimeout) || 5) * 60 * 1000;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const resetTimer = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        useSecurityStore.getState().lock();
+      }, timeoutMs);
+    };
+
+    const events = ['mousemove', 'keydown', 'pointerdown', 'touchstart', 'scroll'];
+    events.forEach(ev => window.addEventListener(ev, resetTimer, { passive: true }));
+    resetTimer();
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      events.forEach(ev => window.removeEventListener(ev, resetTimer));
+    };
+  }, [isLocked, autoLockEnabled, autoLockTimeout]);
+
+  // Flush & lock on tab/window close when lockOnClose is enabled
+  useEffect(() => {
+    if (isLocked || !lockOnClose) return;
+    const handleBeforeUnload = () => {
+      persistenceWorker.postMessage({ type: 'FORCE_FLUSH' });
+      useSecurityStore.getState().lock();
+    };
+    window.addEventListener('pagehide', handleBeforeUnload);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('pagehide', handleBeforeUnload);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [isLocked, lockOnClose]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -191,6 +269,11 @@ export default function WorkspaceApp() {
         </Suspense>
       </AppLayout>
       {commandPaletteOpen && <CommandPalette onClose={closeCommandPalette} />}
+      {activeModal?.type === 'settings' && (
+        <Suspense fallback={null}>
+          <SettingsModal onClose={closeModal} initialTab={(activeModal as any)?.initialTab || 'Appearance'} />
+        </Suspense>
+      )}
       <RestorePreviewModal />
       <Suspense fallback={null}>
         <NotionImportModal />

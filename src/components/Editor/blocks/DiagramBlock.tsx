@@ -89,9 +89,14 @@ export default function DiagramBlock({ block }: { block: any }) {
   blockPropsRef.current = block.properties;
   const isDirtyRef = useRef(false);
 
+  const engineRef = useRef(engine);
+  engineRef.current = engine;
+  const blockIdRef = useRef(block.id);
+  blockIdRef.current = block.id;
+
   useEffect(() => {
     if (document.activeElement === textareaRef.current || isDirtyRef.current) return;
-    if (block.content && block.content !== code) {
+    if (typeof block.content === 'string' && block.content !== code) {
       setCode(block.content);
     }
   }, [block.content]);
@@ -99,7 +104,7 @@ export default function DiagramBlock({ block }: { block: any }) {
   const debouncedSave = useRef(
     debounce((text: string) => {
       isDirtyRef.current = false;
-      engine.updateBlock(block.id, {
+      engineRef.current.updateBlock(blockIdRef.current, {
         content: text,
         properties: { ...blockPropsRef.current, code: text }
       });
@@ -108,7 +113,7 @@ export default function DiagramBlock({ block }: { block: any }) {
 
   useEffect(() => {
     return () => {
-      debouncedSave.cancel();
+      debouncedSave.flush();
     };
   }, [debouncedSave]);
 
@@ -158,10 +163,12 @@ export default function DiagramBlock({ block }: { block: any }) {
   };
 
   const applyPreset = (presetCode: string) => {
+    debouncedSave.cancel();
+    isDirtyRef.current = false;
     setCode(presetCode);
     engine.updateBlock(block.id, {
       content: presetCode,
-      properties: { ...block.properties, code: presetCode }
+      properties: { ...blockPropsRef.current, code: presetCode }
     });
   };
 

@@ -27,7 +27,6 @@ export function sha256(ascii) {
   let result = '';
 
   const words = [];
-  const asciiBitLength = ascii[lengthProperty] * 8;
 
   // Initial hash values: first 32 bits of the fractional parts of the square roots of the first 8 primes
   let hash = [
@@ -48,16 +47,17 @@ export function sha256(ascii) {
   ];
 
   let isCandidatePrime = 2;
-  // Convert UTF-8/ascii to 32-bit words
+  // Convert UTF-8/ascii to 32-bit words, then compute bit length from UTF-8 bytes
   const utf8 = unescape(encodeURIComponent(ascii));
+  const utf8BitLength = utf8[lengthProperty] * 8;
   for (i = 0; i < utf8[lengthProperty]; i++) {
     const charCode = utf8.charCodeAt(i);
     words[i >> 2] |= charCode << (24 - (i % 4) * 8);
   }
 
   // Padding
-  words[asciiBitLength >> 5] |= 0x80 << (24 - (asciiBitLength % 32));
-  words[(((asciiBitLength + 64) >> 9) << 4) + 15] = asciiBitLength;
+  words[utf8BitLength >> 5] |= 0x80 << (24 - (utf8BitLength % 32));
+  words[(((utf8BitLength + 64) >> 9) << 4) + 15] = utf8BitLength;
 
   const w = new Array(64);
 
@@ -125,7 +125,7 @@ function hashToFixedLength(inputString, targetLength) {
  */
 export function generatePageId(notionUUID) {
   if (!notionUUID) throw new Error('generatePageId requires notionUUID');
-  const clean = notionUUID.toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  const clean = String(notionUUID).trim().toLowerCase();
   const hashPart = hashToFixedLength(`page:${clean}`, 16);
   return `${IMPORT_CONSTANTS.PAGE_ID_PREFIX}${hashPart}`;
 }
@@ -138,7 +138,7 @@ export function generatePageId(notionUUID) {
  */
 export function generateDatabaseId(notionUUID) {
   if (!notionUUID) throw new Error('generateDatabaseId requires notionUUID');
-  const clean = notionUUID.toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  const clean = String(notionUUID).trim().toLowerCase();
   const hashPart = hashToFixedLength(`db:${clean}`, 16);
   return `${IMPORT_CONSTANTS.DATABASE_ID_PREFIX}${hashPart}`;
 }

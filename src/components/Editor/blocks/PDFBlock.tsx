@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useBlockStore } from '../../../stores/blockStore';
 import { storeBlob, loadBlobUrl, isBlobRef } from '../../../utils/blobService';
+import { safeUploadMediaFile, createDropHandlers } from '../../../utils/mediaUpload';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
 import { sanitizeUrl } from '../../../utils/sanitizer';
 
@@ -60,10 +61,9 @@ export default function PDFBlock({ block }: { block: any }) {
     }
   }, [block.properties?.height]);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const ref = await storeBlob(file);
+  const uploadPdfFile = async (file?: File | null) => {
+    const ref = await safeUploadMediaFile(file, { acceptPrefix: 'application/pdf', label: 'PDF' });
+    if (!ref || !file) return;
     engine.updateBlock(block.id, {
       properties: {
         ...block.properties,
@@ -74,6 +74,13 @@ export default function PDFBlock({ block }: { block: any }) {
       }
     });
   };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    await uploadPdfFile(e.target.files?.[0]);
+    if (e.target) e.target.value = '';
+  };
+
+  const dropHandlers = createDropHandlers((file) => { uploadPdfFile(file); });
 
   const handleUrlSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,9 +130,20 @@ export default function PDFBlock({ block }: { block: any }) {
     document.body.removeChild(a);
   };
 
+  const safeRenderUrl = renderUrl ? (() => {
+    const cleaned = sanitizeUrl(renderUrl);
+    if (cleaned === '#') return null;
+    try {
+      const parsed = new URL(cleaned, window.location.origin);
+      return (parsed.protocol === 'blob:' || parsed.protocol === 'https:' || parsed.protocol === 'http:') ? cleaned : null;
+    } catch {
+      return null;
+    }
+  })() : null;
+
   const handleOpenNewTab = () => {
-    if (renderUrl) {
-      window.open(renderUrl, '_blank', 'noopener,noreferrer');
+    if (safeRenderUrl) {
+      window.open(safeRenderUrl, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -190,13 +208,14 @@ export default function PDFBlock({ block }: { block: any }) {
         {/* Embedded Viewer */}
         <div className="block-pdf-viewer-frame" style={{ height: `${height}px` }}>
           <object
-            data={renderUrl || undefined}
+            data={safeRenderUrl || undefined}
             type="application/pdf"
             className="block-pdf-object"
           >
             <iframe
-              src={renderUrl ? `${renderUrl}#toolbar=1` : undefined}
+              src={safeRenderUrl ? `${safeRenderUrl}#toolbar=1` : undefined}
               title={name}
+              sandbox=""
               className="block-pdf-iframe"
             >
               <div className="block-pdf-fallback">
@@ -226,7 +245,7 @@ export default function PDFBlock({ block }: { block: any }) {
   return (
     <div className="block-pdf-empty-wrapper">
       {!showUrlInput ? (
-        <div className="block-pdf-dropzone" onClick={() => fileInputRef.current?.click()}>
+        <div className="block-pdf-dropzone" onClick={() => fileInputRef.current?.click()} {...dropHandlers}>
           <FileText size={26} className="text-tertiary" />
           <div className="block-pdf-dropzone-text">
             <span className="title">Upload a PDF document</span>

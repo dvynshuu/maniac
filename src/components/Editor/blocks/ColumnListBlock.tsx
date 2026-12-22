@@ -2,6 +2,8 @@ import React, { useRef, useEffect } from 'react';
 import { SortableContext, horizontalListSortingStrategy } from '@dnd-kit/sortable';
 import { useChildBlockIds } from '../../../hooks/useChildBlockIds';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
+import { createId } from '../../../core/ids/identity';
+import { Plus } from 'lucide-react';
 import BlockRenderer from '../BlockRenderer';
 
 export default function ColumnListBlock({ block }: { block: any }) {
@@ -54,8 +56,10 @@ export default function ColumnListBlock({ block }: { block: any }) {
       latestRatios = newRatios;
 
       // Update flex directly during drag to avoid 60fps CommandBus dispatches
-      const leftEl = document.querySelector<HTMLElement>(`[data-block-id="${childBlockIds[colIndex]}"]`);
-      const rightEl = document.querySelector<HTMLElement>(`[data-block-id="${childBlockIds[colIndex + 1]}"]`);
+      const escLeft = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(childBlockIds[colIndex]) : childBlockIds[colIndex];
+      const escRight = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(childBlockIds[colIndex + 1]) : childBlockIds[colIndex + 1];
+      const leftEl = document.querySelector<HTMLElement>(`[data-block-id="${escLeft}"]`);
+      const rightEl = document.querySelector<HTMLElement>(`[data-block-id="${escRight}"]`);
       if (leftEl) leftEl.style.flex = `${(newRatios[colIndex] * 100).toFixed(2)}% 1 0%`;
       if (rightEl) rightEl.style.flex = `${(newRatios[colIndex + 1] * 100).toFixed(2)}% 1 0%`;
     };
@@ -82,8 +86,25 @@ export default function ColumnListBlock({ block }: { block: any }) {
     window.addEventListener('mouseup', onMouseUp);
   };
 
+  const handleAddColumn = async () => {
+    const newCount = count + 1;
+    const ratio = Number((1 / newCount).toFixed(4));
+    const nextRatios = Array.from({ length: newCount }, () => ratio);
+    const colId = createId();
+    const textId = createId();
+    const lastColId = count > 0 ? childBlockIds[count - 1] : null;
+
+    const tx = engine.startTransaction();
+    tx.createBlock('column', block.id, lastColId);
+    tx.ops[tx.ops.length - 1].payload.id = colId;
+    tx.createBlock('text', colId, null);
+    tx.ops[tx.ops.length - 1].payload.id = textId;
+    tx.updateBlock(block.id, { properties: { ...blockPropsRef.current, columnRatios: nextRatios } });
+    await tx.commit();
+  };
+
   return (
-    <div className="block-column-list-wrapper" ref={containerRef}>
+    <div className="block-column-list-wrapper" ref={containerRef} style={{ position: 'relative' }}>
       <div className="block-column-list">
         <SortableContext items={childBlockIds.filter(Boolean)} strategy={horizontalListSortingStrategy}>
           {childBlockIds.filter(Boolean).map((childId, index) => (
@@ -102,6 +123,31 @@ export default function ColumnListBlock({ block }: { block: any }) {
             </React.Fragment>
           ))}
         </SortableContext>
+        {count < 6 && (
+          <button
+            type="button"
+            onClick={handleAddColumn}
+            contentEditable={false}
+            title="Add column"
+            aria-label="Add column"
+            style={{
+              alignSelf: 'flex-start',
+              marginLeft: '4px',
+              padding: '4px',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: '6px',
+              background: 'var(--bg-elevated)',
+              color: 'var(--text-tertiary)',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: 0.6,
+            }}
+          >
+            <Plus size={12} />
+          </button>
+        )}
       </div>
     </div>
   );

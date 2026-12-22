@@ -75,8 +75,9 @@ export function parseCsvRows(text) {
 export function inferColumnType(values, headerName = '') {
   const headerNorm = normalizePropertyName(headerName);
 
-  // Name-based hints
-  if (headerNorm.includes('date') || headerNorm.includes('time') || headerNorm.includes('deadline')) {
+  // Name-based hints (word-bounded to avoid false matches like "Update", "Candidate", "Runtime")
+  const rawLower = String(headerName || '').toLowerCase();
+  if (/\b(date|deadline|due\s*date|timestamp|created\s*time|last\s*edited)\b/i.test(rawLower) || headerNorm === 'date' || headerNorm === 'time' || headerNorm === 'deadline') {
     return 'date';
   }
   if (headerNorm.includes('email')) return 'email';
@@ -151,8 +152,18 @@ export function coerceValue(rawValue, type) {
       return isNaN(num) ? val : num;
     }
     case 'date': {
+      // Preserve ISO YYYY-MM-DD so DatePicker (<input type="date">) displays imported dates properly
+      const isoMatch = val.match(/^(\d{4}-\d{2}-\d{2})/);
+      if (isoMatch) return isoMatch[1];
       const parsed = Date.parse(val);
-      return !isNaN(parsed) ? parsed : val;
+      if (!isNaN(parsed)) {
+        const d = new Date(parsed);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+      return val;
     }
     case 'multi_select':
       return val.split(',').map(s => s.trim()).filter(Boolean);

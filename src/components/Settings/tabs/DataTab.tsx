@@ -1,7 +1,14 @@
 import React, { useState } from 'react';
 import { useUIStore } from '../../../stores/uiStore';
-import { usePageStore } from '../../../stores/pageStore';
+import { useSecurityStore } from '../../../stores/securityStore';
 import { db } from '../../../db/database';
+import { persistenceWorker } from '../../../core/commandBus';
+import { validateBackupData } from '../../../utils/validator';
+import {
+  exportWorkspaceData,
+  deserializeBackupBlobs,
+  collectReferencedBlobHashes,
+} from '../../../utils/backupService';
 import { SettingRow, Divider, ActionButton, DangerZone } from './SettingControls';
 
 export default function DataTab({ onClose }) {
@@ -16,33 +23,7 @@ export default function DataTab({ onClose }) {
 
   const handleExportJSON = async () => {
     try {
-      const [allPages, blocks, trackers, entries, blobsRaw, databaseRows, databaseCells, relations] = await Promise.all([
-        db.pages.toArray(), db.blocks.toArray(),
-        db.trackers.toArray(), db.tracker_entries.toArray(),
-        db.blobs.toArray(),
-        db.database_rows.toArray(), db.database_cells.toArray(),
-        db.relations.toArray(),
-      ]);
-      const serializedBlobs = await Promise.all(blobsRaw.map(async (b) => {
-        const base64 = await new Promise((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.readAsDataURL(b.blob);
-        });
-        return { hash: b.hash, base64, mimeType: b.mimeType, createdAt: b.createdAt };
-      }));
-      const data = { 
-        pages: allPages, 
-        blocks, 
-        trackers, 
-        entries, 
-        databaseRows,
-        databaseCells,
-        relations,
-        blobs: serializedBlobs, 
-        exportedAt: new Date().toISOString(), 
-        version: '2.0' 
-      };
+      const data = await exportWorkspaceData();
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -64,13 +45,16 @@ export default function DataTab({ onClose }) {
 
     try {
       const text = await file.text();
-      const backup = JSON.parse(text);
+      const rawBackup = JSON.parse(text);
 
-      if (!backup || (!backup.pages && !backup.blocks)) {
+      if (!rawBackup || (!rawBackup.pages && !rawBackup.blocks)) {
         throw new Error('Invalid workspace backup format.');
       }
 
-      await db.transaction('rw', [db.pages, db.blocks, db.trackers, db.tracker_entries, db.database_rows, db.database_cells, db.relations], async () => {
+      const backup = validateBackupData(file, rawBackup);
+      const blobsToPut = deserializeBackupBlobs(backup.blobs);
+
+      await db.transaction('rw', [db.pages, db.blocks, db.trackers, db.tracker_entries, db.database_rows, db.database_cells, db.relations, db.blobs], async () => {
         if (backup.pages?.length) await db.pages.bulkPut(backup.pages);
         if (backup.blocks?.length) await db.blocks.bulkPut(backup.blocks);
         if (backup.trackers?.length) await db.trackers.bulkPut(backup.trackers);
@@ -78,6 +62,7 @@ export default function DataTab({ onClose }) {
         if (backup.databaseRows?.length) await db.database_rows.bulkPut(backup.databaseRows);
         if (backup.databaseCells?.length) await db.database_cells.bulkPut(backup.databaseCells);
         if (backup.relations?.length) await db.relations.bulkPut(backup.relations);
+        if (blobsToPut.length) await db.blobs.bulkPut(blobsToPut);
       });
 
       useUIStore.getState().addToast('Workspace restored successfully! Reloading...', 'success');
@@ -85,6 +70,8 @@ export default function DataTab({ onClose }) {
     } catch (err) {
       console.error(err);
       useUIStore.getState().addToast('Restore failed: ' + err.message, 'error');
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -93,39 +80,20 @@ export default function DataTab({ onClose }) {
       const password = prompt('Enter a password to encrypt this portable vault (.maniac):');
       if (!password) return;
 
-      const [allPages, blocks, trackers, entries, blobsRaw, databaseRows, databaseCells, relations] = await Promise.all([
-        db.pages.toArray(), 
-        db.blocks.toArray(),
-        db.trackers.toArray(), 
-        db.tracker_entries.toArray(),
-        db.blobs.toArray(),
-        db.database_rows.toArray(),
-        db.database_cells.toArray(),
-        db.relations.toArray()
-      ]);
-
-      const serializedBlobs = await Promise.all(blobsRaw.map(async (b) => {
-        const base64 = await new Promise((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.readAsDataURL(b.blob);
-        });
-        return { hash: b.hash, base64, mimeType: b.mimeType, createdAt: b.createdAt };
-      }));
-
+      const exportedData = await exportWorkspaceData();
       const payload = JSON.stringify({
         format: 'MANIAC_ENCRYPTED_VAULT',
         version: '2.0',
         exportedAt: Date.now(),
         data: {
-          pages: allPages,
-          blocks,
-          trackers,
-          entries,
-          databaseRows,
-          databaseCells,
-          relations,
-          blobs: serializedBlobs
+          pages: exportedData.pages,
+          blocks: exportedData.blocks,
+          trackers: exportedData.trackers,
+          entries: exportedData.entries,
+          databaseRows: exportedData.databaseRows,
+          databaseCells: exportedData.databaseCells,
+          relations: exportedData.relations,
+          blobs: exportedData.blobs,
         }
       });
 
@@ -217,15 +185,19 @@ export default function DataTab({ onClose }) {
         throw new Error('Unrecognized vault structure.');
       }
 
-      // Restore data to IndexedDB
-      await db.transaction('rw', [db.pages, db.blocks, db.trackers, db.tracker_entries, db.database_rows, db.database_cells, db.relations], async () => {
-        if (vault.data.pages?.length) await db.pages.bulkPut(vault.data.pages);
-        if (vault.data.blocks?.length) await db.blocks.bulkPut(vault.data.blocks);
-        if (vault.data.trackers?.length) await db.trackers.bulkPut(vault.data.trackers);
-        if (vault.data.entries?.length) await db.tracker_entries.bulkPut(vault.data.entries);
-        if (vault.data.databaseRows?.length) await db.database_rows.bulkPut(vault.data.databaseRows);
-        if (vault.data.databaseCells?.length) await db.database_cells.bulkPut(vault.data.databaseCells);
-        if (vault.data.relations?.length) await db.relations.bulkPut(vault.data.relations);
+      // Validate and restore data (including blobs & relations) to IndexedDB
+      const safeData = validateBackupData({ size: file.size, name: file.name }, vault.data);
+      const blobsToPut = deserializeBackupBlobs(safeData.blobs);
+
+      await db.transaction('rw', [db.pages, db.blocks, db.trackers, db.tracker_entries, db.database_rows, db.database_cells, db.relations, db.blobs], async () => {
+        if (safeData.pages?.length) await db.pages.bulkPut(safeData.pages);
+        if (safeData.blocks?.length) await db.blocks.bulkPut(safeData.blocks);
+        if (safeData.trackers?.length) await db.trackers.bulkPut(safeData.trackers);
+        if (safeData.entries?.length) await db.tracker_entries.bulkPut(safeData.entries);
+        if (safeData.databaseRows?.length) await db.database_rows.bulkPut(safeData.databaseRows);
+        if (safeData.databaseCells?.length) await db.database_cells.bulkPut(safeData.databaseCells);
+        if (safeData.relations?.length) await db.relations.bulkPut(safeData.relations);
+        if (blobsToPut.length) await db.blobs.bulkPut(blobsToPut);
       });
 
       useUIStore.getState().addToast('Vault restored successfully! Reloading...', 'success');
@@ -233,6 +205,8 @@ export default function DataTab({ onClose }) {
     } catch (err) {
       console.error(err);
       useUIStore.getState().addToast('Vault restore failed (incorrect password or corrupt file).', 'error');
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -283,11 +257,27 @@ export default function DataTab({ onClose }) {
         await db.crdt_updates.where('pageId').anyOf(Array.from(affectedPageIds)).delete();
       }
 
-      const hasImages = blocks.some(b => b.type === 'image') || pages.some(p => p.coverImage);
-      let blobsDeleted = false;
-      if (!hasImages) {
-        const blobs = await db.blobs.toArray();
-        if (blobs.length > 0) { await db.blobs.clear(); blobsDeleted = true; }
+      // 4. Only remove truly unreferenced blobs across ALL block types, pages, and database cells
+      const remainingBlocks = blocks.filter(b => !allBlocksToDelete.includes(b.id));
+      const databaseCells = await db.database_cells.toArray();
+      const derivedKey = useSecurityStore.getState().derivedKey;
+      const { hashes: referencedHashes, hasUnreadableEncrypted } = await collectReferencedBlobHashes(
+        pages,
+        remainingBlocks,
+        databaseCells,
+        derivedKey
+      );
+
+      let removedBlobCount = 0;
+      if (!hasUnreadableEncrypted) {
+        const allBlobs = await db.blobs.toArray();
+        const orphanBlobHashes = allBlobs
+          .filter(b => b.hash && !referencedHashes.has(b.hash))
+          .map(b => b.hash);
+        if (orphanBlobHashes.length > 0) {
+          await db.blobs.bulkDelete(orphanBlobHashes);
+          removedBlobCount = orphanBlobHashes.length;
+        }
       }
 
       // Reload current block store if needed
@@ -303,7 +293,8 @@ export default function DataTab({ onClose }) {
       const parts = [];
       if (duplicateBlockIds.length > 0) parts.push(`Removed ${duplicateBlockIds.length} duplicate blocks`);
       if (orphanedBlocks.length > 0) parts.push(`Cleaned ${orphanedBlocks.length} orphaned blocks`);
-      if (blobsDeleted) parts.push('Removed unused media');
+      if (removedBlobCount > 0) parts.push(`Removed ${removedBlobCount} unused media file(s)`);
+      if (hasUnreadableEncrypted) parts.push('Skipped media cleanup (encrypted records unreadable)');
       if (parts.length === 0) parts.push('Workspace is clean. No duplicates found.');
 
       const msg = parts.join(' • ');
@@ -320,6 +311,17 @@ export default function DataTab({ onClose }) {
   const handleNukeWorkspace = async () => {
     if (!nukeConfirm) { setNukeConfirm(true); return; }
     try {
+      // Terminate persistenceWorker first so its open IndexedDB connection doesn't block db.delete()
+      try {
+        persistenceWorker.postMessage({ type: 'CLOSE_DB' });
+      } catch { /* ignore */ }
+      try {
+        persistenceWorker.terminate();
+      } catch { /* ignore */ }
+      try {
+        db.close();
+      } catch { /* ignore */ }
+      await new Promise(resolve => setTimeout(resolve, 50));
       await db.delete();
       localStorage.clear();
       window.location.reload();

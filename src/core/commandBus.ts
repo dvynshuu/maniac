@@ -104,6 +104,18 @@ let _undoStack = []; // Array of { ops: Operation[], inverseOps: Operation[] }
 let _redoStack = [];
 let _activeTransaction = null;
 let _txMutex: Promise<void> = Promise.resolve();
+const _undoRedoListeners = new Set<(kind: 'undo' | 'redo', ops: any[]) => void>();
+
+export function subscribeUndoRedo(listener: (kind: 'undo' | 'redo', ops: any[]) => void): () => void {
+  _undoRedoListeners.add(listener);
+  return () => { _undoRedoListeners.delete(listener); };
+}
+
+function notifyUndoRedo(kind: 'undo' | 'redo', ops: any[]): void {
+  for (const listener of Array.from(_undoRedoListeners)) {
+    try { listener(kind, ops); } catch { /* ignore */ }
+  }
+}
 
 // ─── Middleware Pipeline ────────────────────────────────────────
 
@@ -205,7 +217,8 @@ export async function dispatch(command) {
         persistenceWorker.postMessage({ type: 'ENQUEUE_OP', payload: { op } });
       }
 
-      if (ops.length > 0) {
+      // Exclude CRDT keystroke deltas from command undo/redo stack so typing never wipes history
+      if (ops.length > 0 && type !== 'crdt/update') {
         const undoEntry = { ops, inverseOps, transactionId, type };
         if (_activeTransaction) {
           _activeTransaction.entries.push(undoEntry);
@@ -267,6 +280,13 @@ export async function transaction(fn) {
     }
 
     return result;
+  } catch (err) {
+    // Roll back optimistic state & undo entries from partial failed transaction
+    const rollbackOps = currentTx.entries.flatMap(e => e.inverseOps).reverse();
+    for (const invOp of rollbackOps) {
+      try { await executeOp(invOp); } catch { /* best-effort rollback */ }
+    }
+    throw err;
   } finally {
     _activeTransaction = null;
     releaseLock();
@@ -294,10 +314,11 @@ export async function undo() {
   const entry = _undoStack.pop();
 
   for (const inverseOp of entry.inverseOps) {
-    await executeOp(inverseOp);
+    await executeOp({ ...inverseOp, id: nanoid(12) });
   }
 
   _redoStack.push(entry);
+  notifyUndoRedo('undo', entry.inverseOps);
   event('command:undo', { type: entry.type, transactionId: entry.transactionId });
   return entry;
 }
@@ -307,10 +328,11 @@ export async function redo() {
   const entry = _redoStack.pop();
 
   for (const op of entry.ops) {
-    await executeOp(op);
+    await executeOp({ ...op, id: nanoid(12) });
   }
 
   _undoStack.push(entry);
+  notifyUndoRedo('redo', entry.ops);
   event('command:redo', { type: entry.type, transactionId: entry.transactionId });
   return entry;
 }
@@ -371,16 +393,19 @@ export async function executeOp(operation) {
       case OpType.CHANGE_TYPE: {
         const current = store.blockMap[entityId];
         if (current && payload) {
-          const mergedProps = (
-            payload.properties &&
-            typeof payload.properties === 'object' &&
-            !Array.isArray(payload.properties) &&
-            current.properties &&
-            typeof current.properties === 'object' &&
-            !Array.isArray(current.properties)
-          )
-            ? { ...current.properties, ...payload.properties }
-            : (payload.properties !== undefined ? payload.properties : current.properties);
+          const replaceProps = Boolean(operation.meta?.replaceProperties);
+          const mergedProps = replaceProps && payload.properties !== undefined
+            ? payload.properties
+            : (
+                payload.properties &&
+                typeof payload.properties === 'object' &&
+                !Array.isArray(payload.properties) &&
+                current.properties &&
+                typeof current.properties === 'object' &&
+                !Array.isArray(current.properties)
+              )
+              ? { ...current.properties, ...payload.properties }
+              : (payload.properties !== undefined ? payload.properties : current.properties);
           const updated = { ...current, ...payload, properties: mergedProps };
           const newMap = { ...store.blockMap, [entityId]: updated };
           
@@ -473,6 +498,63 @@ export async function executeOp(operation) {
         });
         break;
       }
+    }
+  } else if (entityType === EntityType.DATABASE_ROW) {
+    const { useDatabaseStore } = await import('../stores/databaseStore');
+    const dbStore = useDatabaseStore.getState();
+    const blockId = payload?.blockId || operation.meta?.blockId;
+    if (blockId && dbStore.databases[blockId]) {
+      const currentRows = dbStore.databases[blockId].rows || [];
+      if (opUpper === OpType.CREATE && payload) {
+        if (!currentRows.some(r => r.id === entityId)) {
+          dbStore._updateLocal(blockId, { rows: [...currentRows, payload] });
+        }
+      } else if (opUpper === OpType.DELETE) {
+        dbStore._updateLocal(blockId, { rows: currentRows.filter(r => r.id !== entityId) });
+      }
+    }
+  } else if (entityType === EntityType.DATABASE_CELL) {
+    const { useDatabaseStore } = await import('../stores/databaseStore');
+    const dbStore = useDatabaseStore.getState();
+    const blockId = payload?.blockId || operation.meta?.blockId;
+    const rowId = payload?.rowId || operation.meta?.rowId;
+    const propertyId = payload?.propertyId || operation.meta?.propertyId;
+    if (blockId && rowId && propertyId && dbStore.databases[blockId]) {
+      const currentRows = dbStore.databases[blockId].rows || [];
+      const nextRows = currentRows.map(r =>
+        r.id === rowId ? { ...r, updatedAt: Date.now(), values: { ...r.values, [propertyId]: payload?.value } } : r
+      );
+      dbStore._updateLocal(blockId, { rows: nextRows });
+    }
+  } else if (entityType === EntityType.TRACKER) {
+    const { useTrackerStore } = await import('../stores/trackerStore');
+    if (opUpper === OpType.CREATE && payload) {
+      useTrackerStore.setState(s => ({ trackers: [...s.trackers.filter(t => t.id !== entityId), payload] }));
+    } else if (opUpper === OpType.DELETE) {
+      useTrackerStore.setState(s => ({
+        trackers: s.trackers.filter(t => t.id !== entityId),
+        entries: s.currentTrackerId === entityId ? [] : s.entries,
+        currentTrackerId: s.currentTrackerId === entityId ? null : s.currentTrackerId,
+      }));
+    } else if (opUpper === OpType.UPDATE && payload) {
+      useTrackerStore.setState(s => ({
+        trackers: s.trackers.map(t => (t.id === entityId ? { ...t, ...payload } : t)),
+      }));
+    }
+  } else if (entityType === EntityType.TRACKER_ENTRY) {
+    const { useTrackerStore } = await import('../stores/trackerStore');
+    if (opUpper === OpType.CREATE && payload) {
+      useTrackerStore.setState(s => ({
+        entries: s.currentTrackerId === payload.trackerId
+          ? [payload, ...s.entries.filter(e => e.id !== entityId)].sort((a, b) => b.createdAt - a.createdAt)
+          : s.entries,
+      }));
+    } else if (opUpper === OpType.DELETE) {
+      useTrackerStore.setState(s => ({ entries: s.entries.filter(e => e.id !== entityId) }));
+    } else if (opUpper === OpType.UPDATE && payload) {
+      useTrackerStore.setState(s => ({
+        entries: s.entries.map(e => (e.id === entityId ? { ...e, ...payload } : e)),
+      }));
     }
   } else if (entityType === 'CRDT') {
     if (opUpper === 'CRDT_UPDATE' && entityId && typeof entityId === 'string') {

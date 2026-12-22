@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { db } from '../../db/database';
 import { useBlockStore } from '../../stores/blockStore';
 import { usePageStore } from '../../stores/pageStore';
+import { useSecurityStore } from '../../stores/securityStore';
+import { SecurityService } from '../../utils/securityService';
 import { cleanText } from '../../utils/activeRecallParser';
 import { Layers, FileText, ChevronRight, Hash, CheckSquare, Quote, AlertCircle, List } from 'lucide-react';
 
@@ -59,16 +62,54 @@ export default function BlockTransclusionMenu({
     }
   }, [editor, query]);
 
-  // Search across blocks
+  // Search across ALL workspace blocks (active page + Dexie fallback for cross-page transclusion)
+  const [workspaceBlocks, setWorkspaceBlocks] = useState<any[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    const loadWorkspaceBlocks = async () => {
+      try {
+        const key = useSecurityStore.getState().derivedKey;
+        const allDbBlocks = await db.blocks.limit(300).toArray();
+        const decrypted = await Promise.all(allDbBlocks.map(async (b: any) => {
+          if (['divider', 'column_list', 'column'].includes(b.type)) return null;
+          let content = b.content || '';
+          if (b._isEncrypted && key && typeof content === 'string' && SecurityService.isEncrypted(content)) {
+            try { content = (await SecurityService.decrypt(content, key)) ?? ''; } catch { content = ''; }
+          }
+          return { ...b, content };
+        }));
+        if (!cancelled) {
+          setWorkspaceBlocks(decrypted.filter(Boolean));
+        }
+      } catch {
+        // Fallback silently to active page blocks
+      }
+    };
+    loadWorkspaceBlocks();
+    return () => { cancelled = true; };
+  }, []);
+
   const items = useMemo(() => {
     const lowerQuery = query.toLowerCase().trim();
-    const allBlocks = Object.values(blockMap);
+    const seen = new Set<string>();
+    const allBlocks: any[] = [];
+    for (const b of Object.values(blockMap)) {
+      if (b?.id && !seen.has(b.id)) {
+        seen.add(b.id);
+        allBlocks.push(b);
+      }
+    }
+    for (const b of workspaceBlocks) {
+      if (b?.id && !seen.has(b.id)) {
+        seen.add(b.id);
+        allBlocks.push(b);
+      }
+    }
     const pageMap = new Map(pages.map(p => [p.id, p.title || 'Untitled Page']));
 
     const candidates = [];
     for (const b of allBlocks) {
       if (!b || b.id === currentBlockId) continue;
-      // Skip non-textual container-only blocks
       if (['divider', 'column_list', 'column'].includes(b.type)) continue;
 
       const plain = cleanText(b.content || '');
@@ -88,7 +129,7 @@ export default function BlockTransclusionMenu({
     }
 
     return candidates;
-  }, [blockMap, pages, query, currentBlockId]);
+  }, [blockMap, workspaceBlocks, pages, query, currentBlockId]);
 
   useEffect(() => {
     setSelectedIndex(0);
@@ -98,22 +139,31 @@ export default function BlockTransclusionMenu({
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if (items.length === 0) {
-        if (e.key === 'Escape') onClose();
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
         return;
       }
       if (e.key === 'ArrowDown') {
         e.preventDefault();
+        e.stopPropagation();
         setSelectedIndex(prev => (prev + 1) % items.length);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
+        e.stopPropagation();
         setSelectedIndex(prev => (prev - 1 + items.length) % items.length);
       } else if (e.key === 'Enter') {
         e.preventDefault();
+        e.stopPropagation();
         if (items[selectedIndex]) {
           const item = items[selectedIndex];
           onSelect(item.block, item.snippet);
         }
       } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         onClose();
       }
     };

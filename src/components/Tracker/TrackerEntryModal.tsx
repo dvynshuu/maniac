@@ -26,7 +26,7 @@ export default function TrackerEntryModal({ tracker, entry, initialDate, onClose
       });
       setData(defaults);
     }
-  }, [entry, tracker, initialDate]);
+  }, [entry?.id, tracker?.id, initialDate]);
 
   const handleSave = async () => {
     if (entry) {
@@ -35,11 +35,7 @@ export default function TrackerEntryModal({ tracker, entry, initialDate, onClose
       const overrides: Record<string, any> = {};
       if (initialDate) {
         const [year, month, day] = initialDate.split('-').map(Number);
-        const d = new Date();
-        d.setFullYear(year);
-        d.setMonth(month - 1);
-        d.setDate(day);
-        d.setHours(12, 0, 0, 0); // Noon local time to avoid timezone edge cases
+        const d = new Date(year, month - 1, day, 12, 0, 0, 0); // Noon local time avoids DST & month-rollover bugs
         overrides.createdAt = d.getTime();
       }
       await addEntry(tracker.id, data, overrides);

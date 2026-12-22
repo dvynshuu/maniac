@@ -2,6 +2,7 @@ import { useRef, useEffect, useState, useMemo, useId } from 'react';
 import { useBlockStore } from '../../../stores/blockStore';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
 import { debounce } from '../../../utils/helpers';
+import { getNextEditableBlockId } from '../../../utils/editorBlockNavigation';
 import { Copy, Check, WrapText, AlignLeft, Terminal, Eye, Code as CodeIcon, Columns, AlertCircle } from 'lucide-react';
 import mermaid from 'mermaid';
 import DOMPurify from 'dompurify';
@@ -75,16 +76,21 @@ export default function CodeBlock({ block }: { block: any }) {
     }
   }, [block.content]);
 
+  const engineRef = useRef(engine);
+  engineRef.current = engine;
+  const blockIdRef = useRef(block.id);
+  blockIdRef.current = block.id;
+
   const debouncedSave = useRef(
     debounce((id: string, text: string) => {
       isDirtyRef.current = false;
-      engine.updateBlock(id, { content: text });
+      engineRef.current.updateBlock(id, { content: text });
     }, 600)
   ).current;
 
   useEffect(() => {
     return () => {
-      debouncedSave.cancel();
+      debouncedSave.flush();
     };
   }, [debouncedSave]);
 
@@ -113,7 +119,22 @@ export default function CodeBlock({ block }: { block: any }) {
     if (e.key === 'Backspace' && content === '') {
       e.preventDefault();
       debouncedSave.cancel();
+      isDirtyRef.current = false;
       engine.convertType(block.id, 'text');
+    } else if (e.key === 'ArrowUp' && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
+      const prevId = getNextEditableBlockId(block.id, 'up');
+      if (prevId) {
+        e.preventDefault();
+        debouncedSave.flush();
+        useBlockStore.getState().setFocusBlock(prevId, 'end', 'up');
+      }
+    } else if (e.key === 'ArrowDown' && e.currentTarget.selectionStart === content.length && e.currentTarget.selectionEnd === content.length) {
+      const nextId = getNextEditableBlockId(block.id, 'down');
+      if (nextId) {
+        e.preventDefault();
+        debouncedSave.flush();
+        useBlockStore.getState().setFocusBlock(nextId, 'start', 'down');
+      }
     }
   };
 
@@ -313,6 +334,8 @@ export default function CodeBlock({ block }: { block: any }) {
               onChange={handleChange}
               onKeyDown={handleKeyDown}
               onBlur={() => {
+                debouncedSave.cancel();
+                isDirtyRef.current = false;
                 if (content !== block.content) {
                   engine.updateBlock(block.id, { content });
                 }

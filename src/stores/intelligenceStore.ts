@@ -27,6 +27,13 @@ export function scheduleIdleFlashcardSync(pageId: string, blocks: any[], delayMs
   }, delayMs);
 }
 
+export function cancelPendingFlashcardSync(): void {
+  if (_pendingFlashcardSyncCancel) {
+    try { _pendingFlashcardSyncCancel(); } catch { /* ignore */ }
+    _pendingFlashcardSyncCancel = null;
+  }
+}
+
 export interface IntelligenceStore {
   nextActions: any[];
   forgetting: { stalePages: any[]; abandonedTodos: any[] };

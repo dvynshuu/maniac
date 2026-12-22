@@ -48,10 +48,11 @@ export function resolveAssetReferences(blocks, pages, assetMap, diagnostics) {
       matchedAsset = assetMap.get(normSrc);
     }
 
-    // Strategy 2: Relative to owning page's directory
+    // Strategy 2: Relative to owning page's directory (combine BEFORE normalizePath so `../` resolves properly)
     if (!matchedAsset && owningPage && owningPage.sourcePath) {
       const pageDir = owningPage.sourcePath.split('/').slice(0, -1).join('/');
-      const combined = pageDir ? `${pageDir}/${normSrc}` : normSrc;
+      const rawRelative = String(rawSrc).replace(/^\/+/, '');
+      const combined = pageDir ? `${pageDir}/${rawRelative}` : rawRelative;
       const combinedNorm = normalizePath(combined);
       if (assetMap.has(combinedNorm)) {
         matchedAsset = assetMap.get(combinedNorm);
@@ -67,7 +68,7 @@ export function resolveAssetReferences(blocks, pages, assetMap, diagnostics) {
       } else if (candidates && candidates.length > 1 && owningPage && owningPage.sourcePath) {
         // Find candidate with closest path prefix match
         const pageDir = owningPage.sourcePath.split('/').slice(0, -1).join('/');
-        matchedAsset = candidates.find(c => c.zipPath.startsWith(pageDir)) || candidates[0];
+        matchedAsset = (pageDir ? candidates.find(c => c.zipPath.startsWith(pageDir)) : null) || candidates[0];
       }
     }
 

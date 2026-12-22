@@ -3,6 +3,7 @@ import { useUIStore } from '../../stores/uiStore';
 import { usePageStore } from '../../stores/pageStore';
 import { db } from '../../db/database';
 import { validateBackupData } from '../../utils/validator';
+import { deserializeBackupBlobs } from '../../utils/backupService';
 import { AlertTriangle, HardDrive, Check, X, ShieldAlert } from 'lucide-react';
 
 function RestorePreviewModal() {
@@ -16,21 +17,22 @@ function RestorePreviewModal() {
   const handleConfirm = async () => {
     try {
       const safe = validateBackupData({ size: 0, name: 'restore' }, pendingRestoreData);
+      const blobsToPut = deserializeBackupBlobs(safe.blobs);
 
-      if (safe.pages.length > 0) await db.pages.bulkPut(safe.pages);
-      if (safe.blocks.length > 0) await db.blocks.bulkPut(safe.blocks);
-      if (safe.databaseRows && safe.databaseRows.length > 0) await db.database_rows.bulkPut(safe.databaseRows);
-      if (safe.databaseCells && safe.databaseCells.length > 0) await db.database_cells.bulkPut(safe.databaseCells);
-      if (safe.trackers.length > 0) await db.trackers.bulkPut(safe.trackers);
-      if (safe.entries.length > 0) await db.tracker_entries.bulkPut(safe.entries);
-      if (safe.blobs && safe.blobs.length > 0) {
-        const blobsToPut = await Promise.all(safe.blobs.map(async b => {
-           const res = await fetch(b.base64);
-           const blob = await res.blob();
-           return { hash: b.hash, blob, mimeType: b.mimeType, size: blob.size, createdAt: b.createdAt || Date.now() };
-        }));
-        await db.blobs.bulkPut(blobsToPut);
-      }
+      await db.transaction(
+        'rw',
+        [db.pages, db.blocks, db.database_rows, db.database_cells, db.relations, db.trackers, db.tracker_entries, db.blobs],
+        async () => {
+          if (safe.pages.length > 0) await db.pages.bulkPut(safe.pages);
+          if (safe.blocks.length > 0) await db.blocks.bulkPut(safe.blocks);
+          if (safe.databaseRows && safe.databaseRows.length > 0) await db.database_rows.bulkPut(safe.databaseRows);
+          if (safe.databaseCells && safe.databaseCells.length > 0) await db.database_cells.bulkPut(safe.databaseCells);
+          if (safe.relations && safe.relations.length > 0) await db.relations.bulkPut(safe.relations);
+          if (safe.trackers.length > 0) await db.trackers.bulkPut(safe.trackers);
+          if (safe.entries.length > 0) await db.tracker_entries.bulkPut(safe.entries);
+          if (blobsToPut.length > 0) await db.blobs.bulkPut(blobsToPut);
+        }
+      );
       
       await usePageStore.getState().loadPages();
       clearPendingRestoreData();

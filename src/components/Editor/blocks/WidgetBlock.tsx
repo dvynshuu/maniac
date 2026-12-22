@@ -23,7 +23,7 @@ export default function WidgetBlock({ block }) {
     target: 10
   };
 
-  const engine = useEditorEngine();
+  const engine = useEditorEngine(block.pageId);
   const focusBlockId = useBlockStore((s) => s.focusBlockId);
 
   const [customizerOpen, setCustomizerOpen] = useState(false);
@@ -74,15 +74,9 @@ export default function WidgetBlock({ block }) {
       };
     }
 
-    await engine.convertType(block.id, widgetType);
-    if (Object.keys(extraProps).length > 0) {
-      await engine.updateBlock(block.id, {
-        properties: {
-          ...block.properties,
-          ...extraProps
-        }
-      });
-    }
+    const tx = engine.startTransaction();
+    tx.convertType(block.id, widgetType, extraProps);
+    await tx.commit();
   };
 
   const updateWidgetSetting = async (key, val) => {
@@ -627,8 +621,8 @@ function ProgressWidget({ block, themeClass, textColor, bgColor, engine }) {
 
   const [tempCurrent, setTempCurrent] = useState(null);
   const displayCurrent = tempCurrent !== null ? tempCurrent : current;
-  const percentage = Math.round((displayCurrent / target) * 100);
-  const isCompleted = displayCurrent >= target;
+  const percentage = target > 0 ? Math.round((displayCurrent / target) * 100) : 0;
+  const isCompleted = target > 0 && displayCurrent >= target;
 
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleInput, setTitleInput] = useState(settings.title || 'Goal Progress');
@@ -821,6 +815,7 @@ function ProgressWidget({ block, themeClass, textColor, bgColor, engine }) {
       if (!barRef.current) return;
       const rect = barRef.current.getBoundingClientRect();
       const width = rect.width;
+      if (!width || width <= 0) return;
       const offsetX = Math.max(0, Math.min(clientX - rect.left, width));
       const pct = offsetX / width;
       const val = Math.round(pct * target);
@@ -845,15 +840,17 @@ function ProgressWidget({ block, themeClass, textColor, bgColor, engine }) {
       cleanup();
       setIsDraggingProgress(false);
 
-      engine.updateBlock(block.id, {
-        properties: {
-          ...block.properties,
-          widgetSettings: {
-            ...settings,
-            current: finalVal
+      if (finalVal !== undefined) {
+        engine.updateBlock(block.id, {
+          properties: {
+            ...block.properties,
+            widgetSettings: {
+              ...settings,
+              current: finalVal
+            }
           }
-        }
-      });
+        });
+      }
       setTempCurrent(null);
     };
 

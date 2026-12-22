@@ -1,4 +1,4 @@
-import React, { useState, memo, useRef, useEffect, useCallback, useContext, Suspense, lazy } from 'react';
+import React, { useState, memo, useRef, useEffect, useCallback, useContext, Suspense, lazy, Component, type ReactNode } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { DragDropContext } from './DragDropContext';
 import { CSS } from '@dnd-kit/utilities';
@@ -53,6 +53,50 @@ import { useChildBlockIds } from '../../hooks/useChildBlockIds';
 import { useEditorEngine } from '../../hooks/useEditorEngine';
 import { useVirtualizerContext, useBlockVisible, getCachedHeight, setCachedHeight } from '../../hooks/useBlockVirtualizer';
 
+class BlockErrorBoundary extends Component<{ blockId: string; blockType: string; children: ReactNode }, { hasError: boolean; message: string }> {
+  constructor(props: { blockId: string; blockType: string; children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error' };
+  }
+  componentDidCatch(error: Error) {
+    console.error(`[BlockErrorBoundary] Block ${this.props.blockId} (${this.props.blockType}) crashed:`, error);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          style={{
+            padding: '10px 12px',
+            borderRadius: '6px',
+            border: '1px solid var(--border-default)',
+            background: 'var(--bg-secondary)',
+            fontSize: '12px',
+            color: 'var(--text-tertiary)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
+          <span>Failed to render {this.props.blockType} block: {this.state.message}</span>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ fontSize: '11px', padding: '2px 8px' }}
+            onClick={() => this.setState({ hasError: false, message: '' })}
+          >
+            Retry
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 interface BlockRendererProps {
   blockId: string;
   index?: number;
@@ -61,6 +105,7 @@ interface BlockRendererProps {
 const BlockRenderer = memo<BlockRendererProps>(({ blockId, index }: BlockRendererProps) => {
   // Granular selector: subscribes strictly to this block's identity to prevent cascade re-renders
   const block = useBlockStore(useCallback(s => s.blocks?.[blockId] ?? s.blockMap[blockId], [blockId]));
+  const isSelected = useBlockStore(useCallback(s => s.selectedBlockIds.includes(blockId), [blockId]));
   // Performance: incremental child map instead of O(n) filter
   const childBlockIds = useChildBlockIds(blockId);
   const engine = useEditorEngine(block?.pageId);
@@ -328,6 +373,10 @@ const BlockRenderer = memo<BlockRendererProps>(({ blockId, index }: BlockRendere
   const handleMenuClick = (e) => {
     e.stopPropagation();
     e.preventDefault();
+    if (e.shiftKey || e.altKey) {
+      useBlockStore.getState().toggleBlockSelection(block.id);
+      return;
+    }
     setMenuPos({ x: e.clientX, y: e.clientY });
   };
 
@@ -367,25 +416,25 @@ const BlockRenderer = memo<BlockRendererProps>(({ blockId, index }: BlockRendere
   };
 
   const handleDuplicate = async () => {
-    const { usePageStore } = await import('../../stores/pageStore');
-    let properties = { ...block.properties };
     if (block.type === 'page' && block.properties?.pageId) {
+      const { usePageStore } = await import('../../stores/pageStore');
       const newPage = await usePageStore.getState().duplicatePage(block.properties.pageId);
-      if (newPage) {
-        properties.pageId = newPage.id;
-      }
+      const properties = { ...block.properties, ...(newPage ? { pageId: newPage.id } : {}) };
+      await dispatch({
+        type: 'block/create',
+        payload: {
+          pageId: block.pageId,
+          type: block.type,
+          parentId: block.parentId,
+          afterBlockId: block.id,
+          content: block.content,
+          properties,
+        }
+      });
+      return;
     }
-    await dispatch({
-      type: 'block/create',
-      payload: {
-        pageId: block.pageId,
-        type: block.type,
-        parentId: block.parentId,
-        afterBlockId: block.id,
-        content: block.content,
-        properties
-      }
-    });
+    // Use Transaction.duplicateBlock to preserve all nested children & richText spans
+    await engine.startTransaction().duplicateBlock(block.id, block.id).commit();
   };
 
   const handleDelete = () => {
@@ -447,9 +496,11 @@ const BlockRenderer = memo<BlockRendererProps>(({ blockId, index }: BlockRendere
       style={{
         ...style,
         ...(blockTextColor ? { color: blockTextColor } : {}),
+        ...(isSelected ? { outline: '1px solid var(--color-border-focus, var(--text-primary))', borderRadius: '6px', background: 'var(--color-selection, rgba(128,128,128,0.12))' } : {}),
       }}
-      className={`block-wrapper block-${block.type.replace('_', '-')} ${isDragging ? 'dragging' : ''} ${blockTint ? `block-tint-${blockTint}` : ''}`}
+      className={`block-wrapper block-${block.type.replace(/_/g, '-')} ${isDragging ? 'dragging' : ''} ${isSelected ? 'is-selected' : ''} ${blockTint ? `block-tint-${blockTint}` : ''}`}
       data-block-id={block.id}
+      data-selected={isSelected ? 'true' : undefined}
       data-tint={blockTint || undefined}
       {...attributes}
     >
@@ -490,7 +541,9 @@ const BlockRenderer = memo<BlockRendererProps>(({ blockId, index }: BlockRendere
         />
       )}
       <div className="block-content">
-        {renderBlockContent()}
+        <BlockErrorBoundary blockId={block.id} blockType={block.type}>
+          {renderBlockContent()}
+        </BlockErrorBoundary>
       </div>
       {/* Skip generic child rendering for blocks that manage their own children */}
       {childBlockIds.length > 0 && 
@@ -500,7 +553,8 @@ const BlockRenderer = memo<BlockRendererProps>(({ blockId, index }: BlockRendere
        block.type !== 'toggle_heading3' &&
        block.type !== 'synced_block' &&
        block.type !== 'synced_reference' &&
-       block.type !== 'database' && 
+       block.type !== 'database' &&
+       block.type !== 'linked_database' &&
        block.type !== BLOCK_TYPES.COLUMN_LIST && 
        block.type !== BLOCK_TYPES.COLUMN && (
         <div className="block-children">

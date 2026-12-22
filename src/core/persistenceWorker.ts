@@ -1,5 +1,6 @@
 import { db, extractWords } from '../db/database';
 import { SecurityService } from '../utils/securityService';
+import { encryptBlobTransferable } from '../utils/cryptoWorker';
 
 // State
 let derivedKey = null;
@@ -111,6 +112,23 @@ self.onmessage = async (e) => {
       flushTimer = null;
     }
     await flushQueue();
+    return;
+  }
+
+  if (type === 'CLOSE_DB') {
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    try {
+      pendingQueue.clear();
+      channel.close();
+    } catch { /* ignore */ }
+    try {
+      db.close();
+    } catch { /* ignore */ }
+    self.postMessage({ type: 'DB_CLOSED' });
+    return;
   }
 };
 
@@ -123,16 +141,22 @@ function enqueueOperation(operation) {
     return;
   }
   
-  // 1. Enqueue the opLog append only for domain entities (block, page), not raw CRDT keystrokes
-  if (entityType === 'block' || entityType === 'BLOCK' || entityType === 'page' || entityType === 'PAGE') {
+  // 1. Enqueue the opLog append for domain entities (not raw CRDT keystrokes)
+  const normEntity = String(entityType || '').toLowerCase();
+  const isDomainEntity = ['block', 'page', 'database_row', 'database_cell', 'tracker', 'tracker_entry'].includes(normEntity);
+  if (isDomainEntity) {
     if (!pendingQueue.has('operations')) pendingQueue.set('operations', new Map());
     pendingQueue.get('operations').set(operation.id || `${Date.now()}-${Math.random()}`, { op: 'create', payload: operation });
   }
 
   // 2. Determine target table for the actual entity
   let table = null;
-  if (entityType === 'block' || entityType === 'BLOCK') table = 'blocks';
-  else if (entityType === 'page' || entityType === 'PAGE') table = 'pages';
+  if (normEntity === 'block') table = 'blocks';
+  else if (normEntity === 'page') table = 'pages';
+  else if (normEntity === 'database_row') table = 'database_rows';
+  else if (normEntity === 'database_cell') table = 'database_cells';
+  else if (normEntity === 'tracker') table = 'trackers';
+  else if (normEntity === 'tracker_entry') table = 'tracker_entries';
   else if (entityType === 'CRDT') table = 'crdt_updates';
 
   if (!table) {
@@ -175,8 +199,16 @@ function enqueueOperation(operation) {
     } else {
       tableQueue.set(entityId, { op: opUpper, payload: { ...payload }, meta });
     }
-  } else if (opUpper === 'CREATE' || opUpper === 'CRDT_UPDATE') {
+  } else if (opUpper === 'CREATE') {
     tableQueue.set(entityId, { op: opUpper, payload: { ...payload }, meta });
+  } else if (opUpper === 'CRDT_UPDATE') {
+    // Accumulate ALL CRDT deltas per pageId so rapid batches within FLUSH_INTERVAL never overwrite each other
+    const existing = tableQueue.get(entityId);
+    if (existing && existing.op === 'CRDT_UPDATE' && Array.isArray(existing.items)) {
+      existing.items.push({ payload: { ...payload }, meta });
+    } else {
+      tableQueue.set(entityId, { op: opUpper, items: [{ payload: { ...payload }, meta }], meta });
+    }
   }
 
   scheduleFlush();
@@ -214,6 +246,13 @@ async function encryptForDB(data, isBlock) {
           dbObj.properties = await SecurityService.encrypt(JSON.stringify(dbObj.properties), derivedKey);
         } else if (typeof dbObj.properties === 'string' && !SecurityService.isEncrypted(dbObj.properties)) {
           dbObj.properties = await SecurityService.encrypt(dbObj.properties, derivedKey);
+        }
+      }
+      if (dbObj.richText !== undefined) {
+        if (Array.isArray(dbObj.richText) && dbObj.richText.length > 0) {
+          dbObj.richText = await SecurityService.encrypt(JSON.stringify(dbObj.richText), derivedKey);
+        } else if (typeof dbObj.richText === 'string' && dbObj.richText.length > 0 && !SecurityService.isEncrypted(dbObj.richText)) {
+          dbObj.richText = await SecurityService.encrypt(dbObj.richText, derivedKey);
         }
       }
     } else {
@@ -254,6 +293,51 @@ async function flushQueue() {
   return activeFlushPromise;
 }
 
+async function encryptDomainRecord(table: string, data: any) {
+  if (table === 'blocks' || table === 'pages') {
+    return encryptForDB(data, table === 'blocks');
+  }
+  if (!derivedKey || !data || typeof data !== 'object') return data;
+  const copy = { ...data };
+  if (table === 'database_cells') {
+    if (copy.value !== undefined && !SecurityService.isEncrypted(copy.value)) {
+      copy.value = await SecurityService.encrypt(JSON.stringify(copy.value), derivedKey);
+    }
+    copy._isEncrypted = true;
+    return copy;
+  }
+  if (table === 'trackers') {
+    if (typeof copy.name === 'string' && copy.name.length > 0 && !SecurityService.isEncrypted(copy.name)) {
+      copy.name = await SecurityService.encrypt(copy.name, derivedKey);
+    }
+    if (Array.isArray(copy.fields)) {
+      copy.fields = await SecurityService.encrypt(JSON.stringify(copy.fields), derivedKey);
+    }
+    copy._isEncrypted = true;
+    return copy;
+  }
+  if (table === 'tracker_entries') {
+    if (copy.data && typeof copy.data === 'object') {
+      copy.data = await SecurityService.encrypt(JSON.stringify(copy.data), derivedKey);
+    }
+    copy._isEncrypted = true;
+    return copy;
+  }
+  return copy;
+}
+
+function tableToEntityType(table: string): string {
+  switch (table) {
+    case 'blocks': return 'block';
+    case 'pages': return 'page';
+    case 'database_rows': return 'database_row';
+    case 'database_cells': return 'database_cell';
+    case 'trackers': return 'tracker';
+    case 'tracker_entries': return 'tracker_entry';
+    default: return table;
+  }
+}
+
 async function _doFlushQueue() {
   if (pendingQueue.size === 0) return;
 
@@ -278,16 +362,29 @@ async function _doFlushQueue() {
           const opUpper = String(op).toUpperCase();
           try {
             if (opUpper === 'DELETE') {
-              await db[table].delete(id);
               if (table === 'pages') {
+                const pageBlocks = await db.blocks.where('pageId').equals(id).toArray();
+                const dbBlockIds = pageBlocks.filter(b => b.type === 'database').map(b => b.id);
+                if (dbBlockIds.length > 0) {
+                  await db.database_rows.where('blockId').anyOf(dbBlockIds).delete();
+                  await db.database_cells.where('blockId').anyOf(dbBlockIds).delete();
+                }
                 await db.blocks.where('pageId').equals(id).delete();
+                await db.crdt_updates.where('pageId').equals(id).delete();
+                await db.relations.where('fromId').equals(id).delete();
+                await db.relations.where('toId').equals(id).delete();
+              } else if (table === 'database_rows') {
+                await db.database_cells.where('rowId').equals(id).delete();
+              } else if (table === 'trackers') {
+                await db.tracker_entries.where('trackerId').equals(id).delete();
               }
+              await db[table].delete(id);
               if (meta?.source !== 'remote') {
-                broadcastOps.push({ entityType: table === 'blocks' ? 'block' : 'page', entityId: id, op: 'DELETE', tabId: meta?.tabId });
+                broadcastOps.push({ entityType: tableToEntityType(table), entityId: id, op: 'DELETE', tabId: meta?.tabId });
               }
             } else if (opUpper === 'UPDATE' || opUpper === 'REORDER' || opUpper === 'CHANGE_TYPE') {
               let dbPayload = payload;
-              if (table === 'blocks' || table === 'pages') {
+              if (['blocks', 'pages', 'database_rows', 'database_cells', 'trackers', 'tracker_entries'].includes(table)) {
                 const existing = await db[table].get(id);
                 if (existing) {
                   let resolvedExistingProps = existing.properties;
@@ -306,26 +403,29 @@ async function _doFlushQueue() {
                       resolvedExistingProps = {};
                     }
                   }
-                  const mergedProps = (
-                    isBlock &&
-                    resolvedExistingProps &&
-                    typeof resolvedExistingProps === 'object' &&
-                    !Array.isArray(resolvedExistingProps) &&
-                    payload?.properties &&
-                    typeof payload.properties === 'object' &&
-                    !Array.isArray(payload.properties)
-                  )
-                    ? { ...resolvedExistingProps, ...payload.properties }
-                    : undefined;
+                  const replaceProps = Boolean(meta?.replaceProperties);
+                  const mergedProps = replaceProps && payload?.properties !== undefined
+                    ? payload.properties
+                    : (
+                        isBlock &&
+                        resolvedExistingProps &&
+                        typeof resolvedExistingProps === 'object' &&
+                        !Array.isArray(resolvedExistingProps) &&
+                        payload?.properties &&
+                        typeof payload.properties === 'object' &&
+                        !Array.isArray(payload.properties)
+                      )
+                      ? { ...resolvedExistingProps, ...payload.properties }
+                      : undefined;
                   const merged = {
                     ...existing,
                     ...payload,
                     ...(mergedProps !== undefined ? { properties: mergedProps } : {})
                   };
-                  dbPayload = await encryptForDB(merged, isBlock);
+                  dbPayload = await encryptDomainRecord(table, merged);
                   await db[table].put(dbPayload);
                 } else {
-                  dbPayload = await encryptForDB(payload, isBlock);
+                  dbPayload = await encryptDomainRecord(table, payload);
                   if (dbPayload && dbPayload.id && dbPayload.id !== 'undefined') {
                     await db[table].put(dbPayload);
                   }
@@ -334,35 +434,63 @@ async function _doFlushQueue() {
                 await db[table].update(id, dbPayload);
               }
               if (meta?.source !== 'remote') {
-                broadcastOps.push({ entityType: table === 'blocks' ? 'block' : 'page', entityId: id, op: 'UPDATE', payload, tabId: meta?.tabId }); 
+                broadcastOps.push({ entityType: tableToEntityType(table), entityId: id, op: 'UPDATE', payload, tabId: meta?.tabId }); 
               }
             } else if (opUpper === 'CREATE') {
-              const dbPayload = (table === 'blocks' || table === 'pages') ? await encryptForDB(payload, isBlock) : payload;
+              let dbPayload = payload;
+              if (['blocks', 'pages', 'database_rows', 'database_cells', 'trackers', 'tracker_entries'].includes(table)) {
+                dbPayload = await encryptDomainRecord(table, payload);
+              } else if (table === 'operations' && derivedKey && payload && typeof payload === 'object') {
+                const encOp: any = { ...payload, _isEncrypted: true };
+                if (encOp.payload !== undefined && encOp.payload !== null && !SecurityService.isEncrypted(encOp.payload)) {
+                  encOp.payload = await SecurityService.encrypt(JSON.stringify(encOp.payload), derivedKey);
+                }
+                if (encOp.prevPayload !== undefined && encOp.prevPayload !== null && !SecurityService.isEncrypted(encOp.prevPayload)) {
+                  encOp.prevPayload = await SecurityService.encrypt(JSON.stringify(encOp.prevPayload), derivedKey);
+                }
+                dbPayload = encOp;
+              }
               if (dbPayload && dbPayload.id && dbPayload.id !== 'undefined') {
                 await db[table].put(dbPayload);
-                if (meta?.source !== 'remote') {
-                  broadcastOps.push({ entityType: table === 'blocks' ? 'block' : 'page', entityId: id, op: 'CREATE', payload, tabId: meta?.tabId });
+                if (meta?.source !== 'remote' && table !== 'operations') {
+                  broadcastOps.push({ entityType: tableToEntityType(table), entityId: id, op: 'CREATE', payload, tabId: meta?.tabId });
                 }
               } else {
                 console.warn(`[PersistenceWorker] Skipping CREATE with missing/invalid id on table "${table}":`, dbPayload);
               }
             } else if (opUpper === 'CRDT_UPDATE') {
-              const targetPageId = payload?.pageId || id;
-              if (targetPageId) {
-                await db[table].put({
-                  id: `${targetPageId}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-                  pageId: targetPageId,
-                  update: payload.update,
-                  timestamp: Date.now()
-                });
-                if (meta?.source !== 'remote') {
-                  broadcastOps.push({
-                    entityType: 'CRDT',
-                    entityId: targetPageId,
-                    op: 'CRDT_UPDATE',
-                    payload: { ...payload, pageId: targetPageId },
-                    tabId: meta?.tabId
-                  });
+              const batchItems = Array.isArray(item.items) ? item.items : [{ payload, meta }];
+              for (const entry of batchItems) {
+                const ePayload = entry.payload;
+                const eMeta = entry.meta;
+                const targetPageId = ePayload?.pageId || id;
+                if (targetPageId && ePayload?.update) {
+                  let storedUpdate: any = ePayload.update;
+                  let ivArr: number[] | undefined;
+                  let isEnc = false;
+                  if (derivedKey) {
+                    const enc = await encryptBlobTransferable(ePayload.update, derivedKey);
+                    storedUpdate = new Uint8Array(enc.buffer);
+                    ivArr = Array.from(enc.iv);
+                    isEnc = true;
+                  }
+                  const record: any = {
+                    id: `${targetPageId}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+                    pageId: targetPageId,
+                    update: storedUpdate,
+                    timestamp: Date.now(),
+                    ...(isEnc ? { iv: ivArr, _isEncrypted: true } : {}),
+                  };
+                  await db[table].put(record);
+                  if (eMeta?.source !== 'remote') {
+                    broadcastOps.push({
+                      entityType: 'CRDT',
+                      entityId: targetPageId,
+                      op: 'CRDT_UPDATE',
+                      payload: { ...ePayload, pageId: targetPageId },
+                      tabId: eMeta?.tabId
+                    });
+                  }
                 }
               }
             }
@@ -377,22 +505,29 @@ async function _doFlushQueue() {
     // Execute in a single Dexie transaction for atomicity
     const tableNames = Array.from(snapshot.keys());
     const hasPageDelete = snapshot.has('pages') && Array.from(snapshot.get('pages').values()).some((item: any) => String(item?.op).toUpperCase() === 'DELETE');
-    if (hasPageDelete && !tableNames.includes('blocks')) {
-      tableNames.push('blocks');
+    if (hasPageDelete) {
+      for (const extra of ['blocks', 'database_rows', 'database_cells', 'crdt_updates', 'relations']) {
+        if (!tableNames.includes(extra)) tableNames.push(extra);
+      }
     }
+    const hasRowDelete = snapshot.has('database_rows') && Array.from(snapshot.get('database_rows').values()).some((item: any) => String(item?.op).toUpperCase() === 'DELETE');
+    if (hasRowDelete && !tableNames.includes('database_cells')) tableNames.push('database_cells');
+    const hasTrackerDelete = snapshot.has('trackers') && Array.from(snapshot.get('trackers').values()).some((item: any) => String(item?.op).toUpperCase() === 'DELETE');
+    if (hasTrackerDelete && !tableNames.includes('tracker_entries')) tableNames.push('tracker_entries');
     await db.transaction('rw', tableNames.map(t => db[t]), async () => {
       for (const t of transactions) {
         await t();
       }
     });
 
-    // Broadcast AFTER successful commit
+    // Broadcast AFTER successful commit (skip entries missing a real origin tabId to avoid self-replay)
     for (const op of broadcastOps) {
       const { tabId: origTabId, ...opData } = op;
+      if (!origTabId) continue;
       channel.postMessage({
         type: 'OP_COMMITTED',
         operation: { ...opData, meta: { source: 'worker', timestamp: Date.now() } },
-        tabId: origTabId || 'worker-tab',
+        tabId: origTabId,
         timestamp: Date.now()
       });
     }

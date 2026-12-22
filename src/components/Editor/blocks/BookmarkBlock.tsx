@@ -30,7 +30,10 @@ export default function BookmarkBlock({ block }: { block: any }) {
   const hostname = url ? getHostname(url) : '';
   const displayTitle = title || hostname || 'Web Bookmark';
   const displayDesc = description || (url ? `Direct link to ${hostname}` : '');
-  const faviconUrl = hostname ? `https://www.google.com/s2/favicons?domain=${hostname}&sz=64` : '';
+  const rawFavicon = block.properties?.favicon || '';
+  const safeFavicon = rawFavicon ? sanitizeUrl(rawFavicon) : '';
+  // Zero-leak local-first default: never send bookmarked hostnames to third-party favicon APIs
+  const faviconUrl = safeFavicon === '#' ? '' : safeFavicon;
 
   const handleSubmitUrl = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -125,7 +128,7 @@ export default function BookmarkBlock({ block }: { block: any }) {
             {thumbnail ? (
               <div
                 className="bookmark-thumbnail"
-                style={{ backgroundImage: `url("${thumbnail.replace(/"/g, '%22')}")` }}
+                style={{ backgroundImage: `url("${thumbnail.replace(/["\\()]/g, (ch) => encodeURIComponent(ch))}")` }}
               />
             ) : (
               <div className="bookmark-thumbnail-placeholder">

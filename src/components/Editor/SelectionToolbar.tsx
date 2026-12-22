@@ -274,9 +274,9 @@ function SelectionToolbar() {
           className="st-btn"
           onMouseDown={(e) => {
             e.preventDefault();
-            useUIStore.getState().addToast('AI Magic is coming soon!', 'info');
+            activeEditor?.chain().focus().unsetAllMarks().clearNodes().run();
           }}
-          title="AI Magic"
+          title="Clear Formatting"
           style={{ color: 'var(--color-fg-secondary)' }}
         >
           <Sparkles size={16} />

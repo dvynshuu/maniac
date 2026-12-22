@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useEditorEngine } from '../../../hooks/useEditorEngine';
-import { sanitize } from '../../../utils/sanitizer';
+import { sanitize, sanitizeUrl } from '../../../utils/sanitizer';
 import { Plus, Check, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Copy, Trash2, XCircle, Palette, Table, Columns, ChevronRight, ArrowLeft as BackIcon, Calculator, Download, Calendar, CheckSquare, Tag, CircleDot, Link, ExternalLink, Maximize2, MoreHorizontal } from 'lucide-react';
 import { evaluateFormula } from '../../../core/formulaEngine';
 import { getPlainText, createId } from '../../../utils/helpers';
@@ -116,22 +116,48 @@ export default function TableBlock({ block }) {
     );
 
     if (needsMigration || needsInit) {
-      // For a genuinely new / legacy block — write the default structure.
-      // Preserve any cells that are already there if possible.
-      const safeCells = (isMigrated && Array.isArray(p.cells) && p.cells.length > 0)
-        ? p.cells
-        : [['', ''], ['', '']];
-      const safeWidths = (isMigrated && Array.isArray(p.columnWidths) && p.columnWidths.length > 0)
-        ? p.columnWidths
-        : safeCells[0].map(() => 200);
-      const safeHeights = (isMigrated && Array.isArray(p.rowHeights) && p.rowHeights.length > 0)
+      let migratedCells: string[][] | null = null;
+      let migratedHasHeader = p.hasHeader || false;
+      let migratedWidths: number[] | null = null;
+
+      if (needsMigration && Array.isArray(p.columns) && p.columns.length > 0) {
+        // Safely convert legacy `columns` + optional `rows` schema into `cells` without wiping user data
+        const cols = p.columns;
+        const headerRow = cols.map((c: any) => (typeof c === 'string' ? c : (c?.name ?? c?.title ?? '')));
+        const bodyRows: string[][] = Array.isArray(p.rows)
+          ? p.rows.map((r: any) =>
+              Array.isArray(r)
+                ? cols.map((_: any, i: number) => (r[i] !== undefined && r[i] !== null ? String(r[i]) : ''))
+                : cols.map((c: any, i: number) => {
+                    const key = (c && typeof c === 'object') ? (c.id ?? c.name ?? String(i)) : String(i);
+                    const val = r?.values?.[key] ?? r?.[key];
+                    return val !== undefined && val !== null ? String(val) : '';
+                  })
+            )
+          : [];
+        migratedCells = [headerRow, ...(bodyRows.length > 0 ? bodyRows : [cols.map(() => '')])];
+        migratedHasHeader = true;
+        migratedWidths = cols.map((c: any) => (c && typeof c === 'object' && typeof c.width === 'number' ? c.width : 200));
+      } else if (needsMigration && (!Array.isArray(p.cells) || p.cells.length === 0)) {
+        // Legacy shape cannot be parsed safely — abort migration instead of overwriting with blank cells
+        console.warn('[TableBlock] Skipping legacy migration to avoid data loss on block:', block.id);
+        return;
+      }
+
+      const safeCells = migratedCells
+        ? migratedCells
+        : (Array.isArray(p.cells) && p.cells.length > 0 ? p.cells : [['', ''], ['', '']]);
+      const safeWidths = migratedWidths
+        ? migratedWidths
+        : (Array.isArray(p.columnWidths) && p.columnWidths.length > 0 ? p.columnWidths : safeCells[0].map(() => 200));
+      const safeHeights = (Array.isArray(p.rowHeights) && p.rowHeights.length > 0 && p.rowHeights.length === safeCells.length)
         ? p.rowHeights
         : safeCells.map(() => 32);
 
       engine.updateBlock(block.id, {
         properties: {
           cells: safeCells,
-          hasHeader: p.hasHeader || false,
+          hasHeader: migratedHasHeader,
           hasHeaderCol: p.hasHeaderCol || false,
           columnWidths: safeWidths,
           rowHeights: safeHeights,
@@ -248,12 +274,14 @@ const isArraysEqual = (arr1, arr2) => {
     }, 500);
   };
 
+  const saveRef = useRef<any>(null);
+
   useEffect(() => {
     return () => {
-      if (saveTimerRef.current && pendingSaveArgsRef.current) {
+      if (saveTimerRef.current && pendingSaveArgsRef.current && saveRef.current) {
         const [c, ...rest] = pendingSaveArgsRef.current;
         const sanitizedCells = c.map(row => row.map(cell => sanitize(cell)));
-        save(sanitizedCells, ...rest);
+        saveRef.current(sanitizedCells, ...rest);
       }
       cancelDebouncedSave();
     };
@@ -294,6 +322,8 @@ const isArraysEqual = (arr1, arr2) => {
       } 
     });
   };
+
+  saveRef.current = save;
 
   const closeMenu = () => {
     setColMenu(null);
@@ -674,7 +704,7 @@ const isArraysEqual = (arr1, arr2) => {
     if (!selectionStart || !selectionEnd) return;
     
     const active = document.activeElement;
-    if (active && tableContainerRef.current && !tableContainerRef.current.contains(active) && active !== document.body) {
+    if (!active || !tableContainerRef.current || !tableContainerRef.current.contains(active)) {
       return;
     }
     const isEditing = active && (
@@ -720,7 +750,7 @@ const isArraysEqual = (arr1, arr2) => {
   const handleRangeCopy = useCallback((e) => {
     if (!selectionStart || !selectionEnd) return;
     const active = document.activeElement;
-    if (active && tableContainerRef.current && !tableContainerRef.current.contains(active) && active !== document.body) {
+    if (!active || !tableContainerRef.current || !tableContainerRef.current.contains(active)) {
       return;
     }
     const isEditing = active && (
@@ -791,7 +821,17 @@ const isArraysEqual = (arr1, arr2) => {
       return lines.map(line => line.split('\t'));
     }
 
-    return lines.map(line => line.split(','));
+    // Only parse CSV when pasting multiple lines with consistent comma columns
+    // (avoid splitting plain single-line prose like "Hello, world" across two cells)
+    if (lines.length > 1) {
+      const nonEmpty = lines.filter(l => l.trim().length > 0);
+      const commaCounts = nonEmpty.map(l => (l.match(/,/g) || []).length);
+      if (nonEmpty.length > 1 && commaCounts[0] > 0 && commaCounts.every(c => c === commaCounts[0])) {
+        return nonEmpty.map(line => line.split(','));
+      }
+    }
+
+    return null;
   };
 
   const handleCellPaste = (e, rowIndex, colIndex) => {
@@ -1219,9 +1259,9 @@ const isArraysEqual = (arr1, arr2) => {
         showAs: 'number',
         progressColor: 'blue'
       };
-    } else if (newType === 'select' || newType === 'status') {
+    } else if (newType === 'select' || newType === 'multi-select' || newType === 'status') {
       nextColConfigs[colIndex] = {
-        options: []
+        options: colConfigs[colIndex]?.options || []
       };
     } else if (newType === 'checkbox') {
       nextColConfigs[colIndex] = {};
@@ -1727,7 +1767,7 @@ const isArraysEqual = (arr1, arr2) => {
             <table className="notion-table" style={{ width: isFitToPage ? '100%' : (totalWidth || '100%') }}>
               <colgroup>
                 {columnWidths.map((width, i) => (
-                  <col key={i} style={{ width: isFitToPage ? `${(width / totalWidth) * 100}%` : width }} />
+                  <col key={i} style={{ width: isFitToPage ? `${(width / (totalWidth || 1)) * 100}%` : width }} />
                 ))}
               </colgroup>
               <tbody>
@@ -2134,18 +2174,24 @@ const isArraysEqual = (arr1, arr2) => {
                                       {urlVal || 'Empty URL'}
                                     </span>
                                   </div>
-                                  {urlVal && (
-                                    <a 
-                                      href={urlVal.startsWith('http') ? urlVal : `https://${urlVal}`} 
-                                      target="_blank" 
-                                      rel="noopener noreferrer"
-                                      onClick={(e) => e.stopPropagation()}
-                                      className="db-cell-link-icon"
-                                      style={{ flexShrink: 0, marginLeft: '6px' }}
-                                    >
-                                      <ExternalLink size={12} />
-                                    </a>
-                                  )}
+                                  {(() => {
+                                    if (!urlVal) return null;
+                                    const candidate = /^https?:\/\//i.test(urlVal) ? urlVal : `https://${urlVal}`;
+                                    const safeHref = sanitizeUrl(candidate);
+                                    if (safeHref === '#') return null;
+                                    return (
+                                      <a 
+                                        href={safeHref} 
+                                        target="_blank" 
+                                        rel="noopener noreferrer"
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="db-cell-link-icon"
+                                        style={{ flexShrink: 0, marginLeft: '6px' }}
+                                      >
+                                        <ExternalLink size={12} />
+                                      </a>
+                                    );
+                                  })()}
                                 </div>
                               );
                             })()
@@ -2496,6 +2542,7 @@ const isArraysEqual = (arr1, arr2) => {
                           nextCells[selectMenuCell.row] = [...nextCells[selectMenuCell.row]];
                           nextCells[selectMenuCell.row][selectMenuCell.col] = nextCellValue;
                           setCells(nextCells);
+                          setColConfigs(nextConfigs);
                           save(nextCells, hasHeader, hasHeaderCol, columnWidths, rowHeights, rowColors, colColors, colTypes, nextConfigs);
                           setSelectSearchQuery('');
                           if (!isMultiSelect) {
