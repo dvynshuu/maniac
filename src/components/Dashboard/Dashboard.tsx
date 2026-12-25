@@ -386,10 +386,10 @@ function WorkspaceTab({ pages, navigate }: WorkspaceTabProps) {
         <div className="telemetry-top-row">
           <div className="telemetry-stamp">
             <Shield size={12} className="telemetry-stamp-icon" />
-            <span>VAULT OS // RUNNING IN LOCAL MEMORY // ZERO CLOUD LEAK</span>
+            <span>Local-first · IndexedDB · Zero cloud</span>
           </div>
           <div className="telemetry-time-stamp">
-            <span>SYS_TIME: {new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}</span>
+            <span>{new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })}</span>
           </div>
         </div>
 
@@ -414,48 +414,42 @@ function WorkspaceTab({ pages, navigate }: WorkspaceTabProps) {
           </div>
         </div>
 
-        {/* 4-Metric Machine HUD */}
+        {/* 4-Metric Ruled KPI Strip */}
         <div className="telemetry-hud-strip">
           <div className="hud-metric-tile">
-            <span className="hud-metric-label">TOTAL NODES</span>
+            <span className="hud-metric-label">Total Nodes</span>
             <div className="hud-metric-value-row">
               <span className="hud-metric-value">{totalActiveNodes}</span>
               <span className="hud-metric-delta">PAGES</span>
             </div>
           </div>
 
-          <div className="hud-divider" />
-
           <div className="hud-metric-tile">
-            <span className="hud-metric-label">ACTIVE (7D)</span>
+            <span className="hud-metric-label">Active (7D)</span>
             <div className="hud-metric-value-row">
               <span className="hud-metric-value">{activeWeekNodes}</span>
-              <span className="hud-metric-delta text-success">
+              <span className="hud-metric-delta">
                 {totalActiveNodes > 0 ? `${Math.round((activeWeekNodes / totalActiveNodes) * 100)}%` : '0%'}
               </span>
             </div>
           </div>
 
-          <div className="hud-divider" />
-
           <div className="hud-metric-tile">
-            <span className="hud-metric-label">BLOCK FOOTPRINT</span>
+            <span className="hud-metric-label">Block Footprint</span>
             <div className="hud-metric-value-row">
               <span className="hud-metric-value">{knowledgeVelocity?.totalBlocks || 0}</span>
               <span className="hud-metric-delta">BLOCKS</span>
             </div>
           </div>
 
-          <div className="hud-divider" />
-
           <div className="hud-metric-tile">
-            <span className="hud-metric-label">RECALL STATUS</span>
+            <span className="hud-metric-label">Recall Queue</span>
             <div className="hud-metric-value-row">
-              <span className={`hud-metric-value ${dueSrsCount > 0 ? 'text-amber' : 'text-success'}`}>
-                {dueSrsCount > 0 ? dueSrsCount : 'OK'}
+              <span className="hud-metric-value">
+                {dueSrsCount > 0 ? dueSrsCount : '0'}
               </span>
               <span className="hud-metric-delta">
-                {dueSrsCount > 0 ? 'DUE CHECKS' : 'SYNCHRONIZED'}
+                {dueSrsCount > 0 ? 'DUE' : 'CLEAR'}
               </span>
             </div>
           </div>

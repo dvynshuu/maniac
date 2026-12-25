@@ -168,7 +168,7 @@ export default function VideoBlock({ block }: { block: any }) {
         tabIndex={0}
         style={{
           width: width || '100%',
-          outline: focusBlockId === block.id && !isResizing ? '2px solid var(--accent-primary, #6366f1)' : 'none',
+          outline: focusBlockId === block.id && !isResizing ? '2px solid var(--color-border-focus)' : 'none',
         }}
       >
         <div className="block-video-media-card">

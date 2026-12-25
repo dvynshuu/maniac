@@ -177,7 +177,7 @@ export default function AudioBlock({ block }: { block: any }) {
         className="block-audio-container" 
         tabIndex={0}
         style={{
-          outline: focusBlockId === block.id ? '2px solid var(--accent-primary, #6366f1)' : 'none'
+          outline: focusBlockId === block.id ? '2px solid var(--color-border-focus)' : 'none'
         }}
       >
         <audio

@@ -199,7 +199,7 @@ export default function DiagramBlock({ block }: { block: any }) {
       className="block-diagram-container"
       tabIndex={0}
       style={{
-        outline: focusBlockId === block.id ? '2px solid var(--accent-primary, #6366f1)' : 'none'
+        outline: focusBlockId === block.id ? '2px solid var(--color-border-focus)' : 'none'
       }}
     >
       {/* Top bar */}

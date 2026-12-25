@@ -74,7 +74,7 @@ function hexToRgba(hex: string, alpha: number): string {
   let c = hex.replace('#', '');
   if (c.length === 3) c = c[0] + c[0] + c[1] + c[1] + c[2] + c[2];
   const num = parseInt(c, 16);
-  if (Number.isNaN(num)) return `rgba(99, 102, 241, ${alpha})`;
+  if (Number.isNaN(num)) return `rgba(250, 250, 250, ${alpha})`;
 
   const r = (num >> 16) & 255;
   const g = (num >> 8) & 255;

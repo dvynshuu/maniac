@@ -18,10 +18,11 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background-image: 
-    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
-  background-size: 40px 40px;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+  background-size: 28px 28px;
+  height: 640px;
+  mask-image: radial-gradient(ellipse 75% 70% at 50% 15%, #000 10%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 15%, #000 10%, transparent 75%);
   pointer-events: none;
   z-index: 0;
 }
@@ -51,7 +52,7 @@
 }
 
 .tpl-detail-brand-title {
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.02em;
   font-size: 17px;
 }
@@ -256,7 +257,7 @@
 
 .tpl-hero-title {
   font-size: clamp(2rem, 4vw, 3rem);
-  font-weight: 900;
+  font-weight: 600;
   letter-spacing: -0.035em;
   line-height: 1.15;
   color: #ffffff;
@@ -316,7 +317,7 @@
 
 .tpl-section-title {
   font-size: 24px;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.02em;
   margin-bottom: 8px;
   color: #ffffff;
@@ -384,7 +385,7 @@
 
 .preview-h1 {
   font-size: 26px;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.02em;
   color: #ffffff;
   margin: 10px 0 6px;
@@ -706,7 +707,7 @@
 
 .tpl-cta-title {
   font-size: clamp(1.8rem, 4vw, 2.6rem);
-  font-weight: 800;
+  font-weight: 600;
   margin: 20px 0 16px;
   letter-spacing: -0.03em;
   color: #ffffff;
@@ -751,7 +752,7 @@
 }
 
 .tpl-footer-brand-title {
-  font-weight: 800;
+  font-weight: 600;
   font-size: 16px;
   margin-left: 8px;
   color: #ffffff;

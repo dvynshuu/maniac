@@ -18,11 +18,12 @@ import {
   Calendar,
   FileText,
   Check,
-  X,
+  Minus,
   Table,
   Kanban,
   ArrowUpRight,
   Copy,
+  Target,
   Zap
 } from 'lucide-react';
 import ManiacLogo from '../components/Common/ManiacLogo';
@@ -35,20 +36,20 @@ export default function LandingPage() {
   const navigate = useNavigate();
 
   // Interactive Demo States
-  const [heroMode, setHeroMode] = useState('doc'); // 'doc' | 'database' | 'srs' | 'graph'
+  const [heroMode, setHeroMode] = useState<'doc' | 'database' | 'srs' | 'graph'>('doc');
   const [demoToggleOpen, setDemoToggleOpen] = useState(true);
   const [demoSrsRevealed, setDemoSrsRevealed] = useState(false);
   const [demoSrsStreak, setDemoSrsStreak] = useState(12);
   const [demoSrsInterval, setDemoSrsInterval] = useState('7 days');
-  const [dbViewTab, setDbViewTab] = useState('table'); // 'table' | 'board' | 'calendar'
-  const [activeFaq, setActiveFaq] = useState(null);
+  const [dbViewTab, setDbViewTab] = useState<'table' | 'board' | 'calendar'>('table');
+  const [activeFaq, setActiveFaq] = useState<number | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
-  const toggleFaq = (index) => {
+  const toggleFaq = (index: number) => {
     setActiveFaq(activeFaq === index ? null : index);
   };
 
-  const handleSrsRate = (interval) => {
+  const handleSrsRate = (interval: string) => {
     setDemoSrsInterval(interval);
     setDemoSrsStreak(prev => prev + 1);
     setDemoSrsRevealed(false);
@@ -60,7 +61,7 @@ export default function LandingPage() {
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  const scrollToSection = (id) => {
+  const scrollToSection = (id: string) => {
     const element = document.getElementById(id);
     if (element) {
       element.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -70,6 +71,34 @@ export default function LandingPage() {
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const faqs = [
+    {
+      index: '01',
+      question: 'What is MANIAC?',
+      answer: 'MANIAC is a sovereign, local-first workspace for notes, knowledge management, tasks, databases, and cognitive learning. Its core mission is to turn chaos into a system by unifying modular block editing, relational databases, habit tracking, bidirectional backlinks, and cognitive active recall in a distraction-free client-side environment.'
+    },
+    {
+      index: '02',
+      question: 'Where is my data stored?',
+      answer: "All your data is stored locally on your device inside your browser's IndexedDB storage using Dexie.js. Your notes, databases, and trackers are never uploaded to our servers or stored in an external cloud database."
+    },
+    {
+      index: '03',
+      question: 'Does MANIAC work completely offline?',
+      answer: 'Yes. Because all storage and logic execute entirely on the client side, MANIAC functions with zero internet connection once loaded. You can write notes, organize databases, and practice active recall in offline environments without latency or synchronization errors.'
+    },
+    {
+      index: '04',
+      question: 'Can I import my workspace from Notion?',
+      answer: 'Yes. MANIAC includes a native client-side Notion ZIP parser. You can export your Notion workspace as an HTML/Markdown ZIP package and upload it directly into MANIAC. Our engine preserves nested sub-page trees, toggle blocks, list indentations, and text formatting.'
+    },
+    {
+      index: '05',
+      question: 'How does the Active Recall system work?',
+      answer: 'Any page can be toggled into an Active Recall practice node. MANIAC calculates spaced repetition review intervals based on the forgetting curve. When you review a note in the Workspace Review queue, you grade your recall difficulty, which automatically schedules the optimal future review date.'
+    }
+  ];
 
   return (
     <div className="landing-page">
@@ -86,6 +115,7 @@ export default function LandingPage() {
             <Link to="/" className="landing-brand" aria-label="MANIAC Homepage">
               <ManiacLogo size="sm" />
               <span className="landing-brand-title">MANIAC</span>
+              <span className="landing-brand-tag">Local</span>
             </Link>
 
             <div className="landing-nav-links">
@@ -114,72 +144,85 @@ export default function LandingPage() {
 
             <div className="landing-nav-actions">
               <Link to="/app" className="btn-nav-primary" id="nav-open-app">
-                Open Workspace <ArrowRight size={14} />
+                Open Workspace <ArrowRight size={13} />
               </Link>
             </div>
           </nav>
         </div>
       </header>
 
-      <main id="main-content">
+      <main id="main-content" className="rail-shell">
         {/* ====================================================================
             Hero Section
             ==================================================================== */}
         <section className="landing-hero" aria-labelledby="hero-title">
           <div className="landing-container">
-            <div className="hero-tagline-statement">
-              Turn chaos into a system.
+            <div className="hero-eyebrow">
+              <span className="hero-eyebrow-dot" aria-hidden="true" />
+              <span>Local-First</span>
+              <span className="hero-eyebrow-sep" aria-hidden="true">/</span>
+              <span>AES-256-GCM</span>
+              <span className="hero-eyebrow-sep" aria-hidden="true">/</span>
+              <span>Zero Cloud</span>
             </div>
 
             <h1 id="hero-title" className="hero-title">
-              Turn Chaos into a System with a <span className="hero-title-accent">Sovereign Workspace</span>
+              Turn chaos into a system.{' '}
+              <span className="hero-title-muted">Sovereign workspace, built for speed.</span>
             </h1>
 
             <p className="hero-subtitle">
-              Consolidate fragmented notes, relational databases, active recall flashcards, and knowledge graphs into a single sovereign workspace—stored completely on your device with AES-256 encryption and zero cloud latency.
+              Consolidate fragmented notes, relational databases, active recall flashcards, and knowledge graphs into one local-first environment—stored on your device with AES-256 encryption and zero latency.
             </p>
 
             <div className="hero-cta-group">
               <Link to="/app" className="btn-hero-primary" id="hero-open-app">
-                Open MANIAC <ArrowRight size={16} />
+                Open MANIAC <ArrowRight size={15} />
               </Link>
               <button type="button" onClick={() => scrollToSection('features')} className="btn-hero-secondary">
-                Explore Capabilities ↓
+                Explore Architecture
               </button>
             </div>
+          </div>
 
-            {/* Trust Badges */}
-            <div className="hero-trust-bar">
-              <div className="trust-item">
-                <CheckCircle2 size={16} className="trust-item-icon" />
-                <span>100% Offline Capable</span>
-              </div>
-              <div className="trust-item">
-                <CheckCircle2 size={16} className="trust-item-icon" />
-                <span>IndexedDB Storage Engine</span>
-              </div>
-              <div className="trust-item">
-                <CheckCircle2 size={16} className="trust-item-icon" />
-                <span>AES-256-GCM Hardware Security</span>
-              </div>
-              <div className="trust-item">
-                <CheckCircle2 size={16} className="trust-item-icon" />
-                <span>Client-Side Notion Import</span>
-              </div>
+          {/* 4-Column Ruled Specification Strip */}
+          <div className="hero-spec-strip" aria-label="Architecture specifications">
+            <div className="hero-spec-cell">
+              <span className="hero-spec-value">0ms</span>
+              <span className="hero-spec-label">IndexedDB Read Latency</span>
             </div>
+            <div className="hero-spec-cell">
+              <span className="hero-spec-value">AES-256</span>
+              <span className="hero-spec-label">Client-Side GCM Vault</span>
+            </div>
+            <div className="hero-spec-cell">
+              <span className="hero-spec-value">100%</span>
+              <span className="hero-spec-label">Offline Native Execution</span>
+            </div>
+            <div className="hero-spec-cell">
+              <span className="hero-spec-value">JSON</span>
+              <span className="hero-spec-label">Notion ZIP &amp; Open Export</span>
+            </div>
+          </div>
 
-            {/* Interactive Workspace Simulator Frame */}
+          {/* Interactive Workspace Preview Stage */}
+          <div className="hero-mockup-stage">
+            <span className="crosshair tl" aria-hidden="true" />
+            <span className="crosshair tr" aria-hidden="true" />
+            <span className="crosshair bl" aria-hidden="true" />
+            <span className="crosshair br" aria-hidden="true" />
+
             <div className="hero-mockup-frame" aria-label="Interactive Workspace Preview">
               <div className="hero-mockup-topbar">
-                <div className="mockup-window-controls">
-                  <div className="mockup-dot red" />
-                  <div className="mockup-dot yellow" />
-                  <div className="mockup-dot green" />
+                <div className="mockup-vault-path">
+                  <ManiacLogo size="xs" />
+                  <span>maniac.local / <strong>vault</strong></span>
                 </div>
 
                 {/* Interactive Mode Tabs */}
                 <div className="mockup-mode-tabs" role="tablist">
                   <button
+                    type="button"
                     className={`mockup-mode-btn ${heroMode === 'doc' ? 'active' : ''}`}
                     onClick={() => setHeroMode('doc')}
                     role="tab"
@@ -188,77 +231,92 @@ export default function LandingPage() {
                     <FileText size={13} /> Document
                   </button>
                   <button
+                    type="button"
                     className={`mockup-mode-btn ${heroMode === 'database' ? 'active' : ''}`}
                     onClick={() => setHeroMode('database')}
                     role="tab"
                     aria-selected={heroMode === 'database'}
                   >
-                    <Table size={13} /> Relational Data
+                    <Table size={13} /> Database
                   </button>
                   <button
+                    type="button"
                     className={`mockup-mode-btn ${heroMode === 'srs' ? 'active' : ''}`}
                     onClick={() => setHeroMode('srs')}
                     role="tab"
                     aria-selected={heroMode === 'srs'}
                   >
-                    <Brain size={13} /> Active Recall
+                    <Brain size={13} /> Recall
                   </button>
                   <button
+                    type="button"
                     className={`mockup-mode-btn ${heroMode === 'graph' ? 'active' : ''}`}
                     onClick={() => setHeroMode('graph')}
                     role="tab"
                     aria-selected={heroMode === 'graph'}
                   >
-                    <Share2 size={13} /> 2D Graph
+                    <Share2 size={13} /> Graph
                   </button>
                 </div>
 
                 <div className="mockup-system-status">
-                  <span className="mockup-status-dot" />
+                  <span className="mockup-status-dot" aria-hidden="true" />
                   <span>Vault Ready</span>
                 </div>
               </div>
 
               <div className="hero-mockup-body">
-                {/* Mockup Sidebar */}
+                {/* Mockup Sidebar — Monochrome Stroke Icons */}
                 <aside className="mockup-sidebar">
                   <div className="mockup-sidebar-label">Knowledge Vault</div>
                   <div
                     className={`mockup-tree-item ${heroMode === 'doc' ? 'active' : ''}`}
                     onClick={() => setHeroMode('doc')}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => e.key === 'Enter' && setHeroMode('doc')}
                   >
-                    <span>🧠</span>
+                    <FileText size={14} className="mockup-tree-icon" />
                     <span>Cognitive Architecture</span>
                   </div>
                   <div
                     className={`mockup-tree-item ${heroMode === 'database' ? 'active' : ''}`}
                     onClick={() => setHeroMode('database')}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => e.key === 'Enter' && setHeroMode('database')}
                   >
-                    <span>📊</span>
+                    <Table size={14} className="mockup-tree-icon" />
                     <span>Engineering Roadmap</span>
                   </div>
                   <div
                     className={`mockup-tree-item ${heroMode === 'srs' ? 'active' : ''}`}
                     onClick={() => setHeroMode('srs')}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => e.key === 'Enter' && setHeroMode('srs')}
                   >
-                    <span>⚡</span>
-                    <span>Spaced Repetition Queue</span>
+                    <Brain size={14} className="mockup-tree-icon" />
+                    <span>Spaced Repetition</span>
                   </div>
                   <div
                     className={`mockup-tree-item ${heroMode === 'graph' ? 'active' : ''}`}
                     onClick={() => setHeroMode('graph')}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => e.key === 'Enter' && setHeroMode('graph')}
                   >
-                    <span>🕸️</span>
-                    <span>Knowledge Relationships</span>
+                    <Share2 size={14} className="mockup-tree-icon" />
+                    <span>Knowledge Graph</span>
                   </div>
 
                   <div className="mockup-sidebar-label" style={{ marginTop: '20px' }}>Databases</div>
-                  <div className="mockup-tree-item" onClick={() => navigate('/app')}>
-                    <span>🗂️</span>
+                  <div className="mockup-tree-item" onClick={() => navigate('/app')} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && navigate('/app')}>
+                    <Database size={14} className="mockup-tree-icon" />
                     <span>Research Tracker</span>
                   </div>
-                  <div className="mockup-tree-item" onClick={() => navigate('/app')}>
-                    <span>🎯</span>
+                  <div className="mockup-tree-item" onClick={() => navigate('/app')} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && navigate('/app')}>
+                    <Target size={14} className="mockup-tree-icon" />
                     <span>Habit Tracker</span>
                   </div>
                 </aside>
@@ -269,19 +327,19 @@ export default function LandingPage() {
                   {heroMode === 'doc' && (
                     <div className="demo-panel-doc">
                       <div className="demo-doc-header">
-                        <div style={{ fontSize: '32px', marginBottom: '8px' }}>🧠</div>
+                        <div className="demo-doc-kicker">Vault / Architecture / Note 01</div>
                         <div className="demo-doc-title">Cognitive Architecture &amp; Knowledge Synthesis</div>
                         <div className="demo-doc-meta">
-                          <span>Updated 1 min ago</span>
-                          <span>•</span>
+                          <span>Updated 1m ago</span>
+                          <span>·</span>
                           <span>IndexedDB Active</span>
-                          <span>•</span>
-                          <span style={{ color: 'var(--color-fg)', fontWeight: 600 }}>Active Recall Scheduled</span>
+                          <span>·</span>
+                          <span className="demo-doc-meta-highlight">Active Recall Scheduled</span>
                         </div>
                       </div>
 
                       <div className="modular-callout-demo">
-                        <Zap size={16} style={{ color: 'var(--color-fg)', flexShrink: 0, marginTop: '2px' }} />
+                        <Zap size={15} style={{ color: 'var(--color-fg)', flexShrink: 0, marginTop: '3px' }} />
                         <div>
                           <strong>Turn chaos into a system:</strong> Every concept, task, and tracker in Maniac is an atomic block interconnected via bidirectional backlinks.
                         </div>
@@ -294,32 +352,28 @@ export default function LandingPage() {
                           onClick={() => setDemoToggleOpen(!demoToggleOpen)}
                         >
                           <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <ChevronRight size={16} style={{ transform: demoToggleOpen ? 'rotate(90deg)' : 'none', transition: 'transform var(--transition-fast)' }} />
+                            <ChevronRight size={14} style={{ transform: demoToggleOpen ? 'rotate(90deg)' : 'none', transition: 'transform var(--duration-fast)' }} />
                             <span>System Principles &amp; Mental Models</span>
                           </span>
-                          <span style={{ fontSize: '11px', color: 'var(--text-tertiary)' }}>{demoToggleOpen ? 'Click to collapse' : 'Click to expand'}</span>
+                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--color-fg-tertiary)' }}>{demoToggleOpen ? 'COLLAPSE' : 'EXPAND'}</span>
                         </button>
                         {demoToggleOpen && (
                           <div className="modular-toggle-body-content">
-                            1. <strong>Local Sovereignty:</strong> Primary storage lives in your browser's IndexedDB.<br />
+                            1. <strong>Local Sovereignty:</strong> Primary storage lives in your browser&apos;s IndexedDB.<br />
                             2. <strong>Bidirectional Discovery:</strong> Mentions automatically form two-way linked references.<br />
                             3. <strong>Active Recall:</strong> Review schedules adapt to memory strength automatically.
                           </div>
                         )}
                       </div>
 
-                      <div className="modular-code-demo" style={{ position: 'relative' }}>
-                        <button
-                          type="button"
-                          onClick={handleCopyCode}
-                          style={{ position: 'absolute', top: '10px', right: '12px', background: 'var(--bg-active)', border: '1px solid var(--border-subtle)', borderRadius: '4px', padding: '4px 8px', color: 'var(--text-secondary)', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
-                        >
-                          {copiedCode ? <Check size={12} style={{ color: 'var(--success)' }} /> : <Copy size={12} />}
+                      <div className="modular-code-demo">
+                        <button type="button" onClick={handleCopyCode} className="modular-code-copy">
+                          {copiedCode ? <Check size={11} /> : <Copy size={11} />}
                           <span>{copiedCode ? 'Copied' : 'Copy'}</span>
                         </button>
-                        <span style={{ color: 'var(--text-tertiary)' }}>// Client-Side CRDT Synchronization</span><br />
+                        <span style={{ color: 'var(--color-fg-tertiary)' }}>// Client-Side CRDT Synchronization</span><br />
                         const doc = new Y.Doc();<br />
-                        const persistence = new IndexeddbPersistence('maniac_vault', doc);
+                        const persistence = new IndexeddbPersistence(&apos;maniac_vault&apos;, doc);
                       </div>
                     </div>
                   )}
@@ -327,14 +381,12 @@ export default function LandingPage() {
                   {/* Mode 2: Relational Database View */}
                   {heroMode === 'database' && (
                     <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', gap: '12px', flexWrap: 'wrap' }}>
                         <div>
-                          <div style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-primary)' }}>Engineering Roadmap &amp; Deliverables</div>
-                          <div style={{ fontSize: '12px', color: 'var(--text-tertiary)' }}>Multi-view relational database inside page</div>
+                          <div className="demo-doc-kicker">Vault / Databases / Table View</div>
+                          <div className="demo-doc-title" style={{ marginBottom: 0 }}>Engineering Roadmap &amp; Deliverables</div>
                         </div>
-                        <span className="demo-count-badge">
-                          4 Active Tasks
-                        </span>
+                        <span className="demo-count-badge">4 RECORDS</span>
                       </div>
 
                       <div className="demo-table-wrapper">
@@ -350,26 +402,26 @@ export default function LandingPage() {
                           <tbody>
                             <tr>
                               <td>Client-Side Notion ZIP Parser</td>
-                              <td><span className="demo-status-pill done">● Verified</span></td>
-                              <td><span style={{ color: 'var(--error)', fontWeight: 700 }}>High</span></td>
+                              <td><span className="demo-status-pill done">Verified</span></td>
+                              <td><span className="demo-tag">High</span></td>
                               <td>Local IndexedDB</td>
                             </tr>
                             <tr>
                               <td>Active Recall Spaced Repetition</td>
-                              <td><span className="demo-status-pill done">● Active</span></td>
-                              <td><span style={{ color: 'var(--color-fg)', fontWeight: 700 }}>Medium</span></td>
+                              <td><span className="demo-status-pill done">Active</span></td>
+                              <td><span className="demo-tag">Medium</span></td>
                               <td>Dexie v4</td>
                             </tr>
                             <tr>
                               <td>AES-256-GCM Vault Encryption</td>
-                              <td><span className="demo-status-pill done">● Secured</span></td>
-                              <td><span style={{ color: 'var(--color-fg)', fontWeight: 700 }}>Critical</span></td>
+                              <td><span className="demo-status-pill done">Secured</span></td>
+                              <td><span className="demo-tag">Critical</span></td>
                               <td>WebCrypto API</td>
                             </tr>
                             <tr>
                               <td>2D Force Knowledge Graph</td>
-                              <td><span className="demo-status-pill progress">● Synchronized</span></td>
-                              <td><span style={{ color: 'var(--color-fg-secondary)', fontWeight: 700 }}>Normal</span></td>
+                              <td><span className="demo-status-pill progress">Synchronized</span></td>
+                              <td><span className="demo-tag">Normal</span></td>
                               <td>Canvas Render</td>
                             </tr>
                           </tbody>
@@ -380,51 +432,49 @@ export default function LandingPage() {
 
                   {/* Mode 3: Active Recall Demo */}
                   {heroMode === 'srs' && (
-                    <div style={{ maxWidth: '560px', margin: '0 auto', textAlign: 'center' }}>
+                    <div style={{ maxWidth: '560px', margin: '0 auto' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '14px' }}>
-                          <Brain size={18} style={{ color: 'var(--color-fg)' }} />
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 500, fontSize: '13.5px', color: 'var(--color-fg)' }}>
+                          <Brain size={16} />
                           <span>Spaced Repetition Practice</span>
                         </div>
                         <div className="demo-streak-badge">
-                          <Flame size={14} />
-                          <span>Streak: {demoSrsStreak}d</span>
+                          <Flame size={12} />
+                          <span>STREAK {demoSrsStreak}D</span>
                         </div>
                       </div>
 
-                      <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-lg)', padding: '24px', textAlign: 'left', marginBottom: '20px' }}>
-                        <div style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--color-fg-tertiary)', fontWeight: 700, marginBottom: '8px' }}>
-                          Recall Prompt (Due Today)
-                        </div>
-                        <div style={{ fontSize: '16px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '16px' }}>
+                      <div style={{ background: 'var(--color-surface-2)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '24px', textAlign: 'left', marginBottom: '18px' }}>
+                        <div className="demo-doc-kicker">Recall Prompt · Due Today</div>
+                        <div style={{ fontSize: '16px', fontWeight: 500, color: 'var(--color-fg)', marginBottom: '18px', lineHeight: 1.5, letterSpacing: '-0.01em' }}>
                           How does MANIAC guarantee zero-latency execution compared to cloud software?
                         </div>
 
                         {demoSrsRevealed ? (
-                          <div style={{ padding: '12px 14px', background: 'var(--bg-hover)', borderRadius: 'var(--radius-md)', borderLeft: '3px solid var(--color-border-strong)', fontSize: '13.5px', color: 'var(--text-primary)' }}>
-                            <strong>Answer:</strong> All database reads and writes execute against local IndexedDB (Dexie.js) on the device. No network requests are required to view, create, or search data.
+                          <div style={{ padding: '12px 14px', background: 'var(--color-bg)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', borderLeft: '2px solid var(--color-fg)', fontSize: '13.5px', lineHeight: 1.6, color: 'var(--color-fg-secondary)' }}>
+                            <strong style={{ color: 'var(--color-fg)' }}>Answer:</strong> All database reads and writes execute against local IndexedDB (Dexie.js) on the device. No network requests are required to view, create, or search data.
                           </div>
                         ) : (
                           <button
                             type="button"
                             onClick={() => setDemoSrsRevealed(true)}
-                            style={{ width: '100%', padding: '10px', borderRadius: 'var(--radius-md)', background: 'var(--bg-hover)', border: '1px solid var(--border-default)', color: 'var(--text-primary)', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
+                            style={{ width: '100%', height: '38px', borderRadius: 'var(--radius-md)', background: 'var(--color-primary-bg)', border: '1px solid var(--color-primary-bg)', color: 'var(--color-primary-fg)', fontSize: '13px', fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit' }}
                           >
-                            Click to Reveal Answer
+                            Reveal Answer
                           </button>
                         )}
                       </div>
 
                       {demoSrsRevealed && (
                         <div>
-                          <div style={{ fontSize: '12px', color: 'var(--text-tertiary)', marginBottom: '10px' }}>
-                            Rate your recall strength to schedule next review ({demoSrsInterval}):
+                          <div style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--color-fg-tertiary)', marginBottom: '10px', textAlign: 'center' }}>
+                            RATE RECALL STRENGTH · CURRENT INTERVAL: {demoSrsInterval.toUpperCase()}
                           </div>
                           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
-                            <button type="button" onClick={() => handleSrsRate('1 day')} style={{ padding: '8px', borderRadius: 'var(--radius-sm)', background: 'var(--color-surface-2)', border: '1px solid var(--color-border)', color: 'var(--color-fg-secondary)', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}>Again (1d)</button>
-                            <button type="button" onClick={() => handleSrsRate('3 days')} style={{ padding: '8px', borderRadius: 'var(--radius-sm)', background: 'var(--color-surface-3)', border: '1px solid var(--color-border)', color: 'var(--color-fg)', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}>Hard (3d)</button>
-                            <button type="button" onClick={() => handleSrsRate('7 days')} style={{ padding: '8px', borderRadius: 'var(--radius-sm)', background: 'var(--color-surface-4)', border: '1px solid var(--color-border-strong)', color: 'var(--color-fg)', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}>Good (7d)</button>
-                            <button type="button" onClick={() => handleSrsRate('14 days')} style={{ padding: '8px', borderRadius: 'var(--radius-sm)', background: 'var(--color-primary-bg)', border: '1px solid var(--color-primary-bg)', color: 'var(--color-primary-fg)', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}>Easy (14d)</button>
+                            <button type="button" onClick={() => handleSrsRate('1 day')} style={{ height: '34px', borderRadius: 'var(--radius-md)', background: 'transparent', border: '1px solid var(--color-border)', color: 'var(--color-fg-secondary)', fontSize: '12px', fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit' }}>Again (1d)</button>
+                            <button type="button" onClick={() => handleSrsRate('3 days')} style={{ height: '34px', borderRadius: 'var(--radius-md)', background: 'var(--color-surface-2)', border: '1px solid var(--color-border)', color: 'var(--color-fg)', fontSize: '12px', fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit' }}>Hard (3d)</button>
+                            <button type="button" onClick={() => handleSrsRate('7 days')} style={{ height: '34px', borderRadius: 'var(--radius-md)', background: 'var(--color-surface-3)', border: '1px solid var(--color-border-strong)', color: 'var(--color-fg)', fontSize: '12px', fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit' }}>Good (7d)</button>
+                            <button type="button" onClick={() => handleSrsRate('14 days')} style={{ height: '34px', borderRadius: 'var(--radius-md)', background: 'var(--color-primary-bg)', border: '1px solid var(--color-primary-bg)', color: 'var(--color-primary-fg)', fontSize: '12px', fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit' }}>Easy (14d)</button>
                           </div>
                         </div>
                       )}
@@ -433,10 +483,9 @@ export default function LandingPage() {
 
                   {/* Mode 4: 2D Graph Preview */}
                   {heroMode === 'graph' && (
-                    <div style={{ position: 'relative', height: '360px', background: 'var(--color-surface-1)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-subtle)', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      {/* SVG Simulation of Force Graph */}
+                    <div style={{ position: 'relative', height: '340px', background: 'var(--color-surface-2)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border-subtle)', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       <svg width="100%" height="100%" viewBox="0 0 500 300" style={{ position: 'absolute', inset: 0 }}>
-                        <g stroke="var(--color-border-strong)" strokeWidth="1.5">
+                        <g stroke="var(--color-border-strong)" strokeWidth="1">
                           <line x1="250" y1="150" x2="150" y2="90" />
                           <line x1="250" y1="150" x2="350" y2="80" />
                           <line x1="250" y1="150" x2="170" y2="220" />
@@ -445,31 +494,34 @@ export default function LandingPage() {
                           <line x1="350" y1="80" x2="420" y2="110" />
                           <line x1="170" y1="220" x2="100" y2="240" />
                           <line x1="340" y1="210" x2="410" y2="220" />
+                          <line x1="150" y1="90" x2="350" y2="80" strokeDasharray="3 4" opacity="0.45" />
+                          <line x1="170" y1="220" x2="340" y2="210" strokeDasharray="3 4" opacity="0.45" />
                         </g>
                         {/* Central Hub */}
-                        <circle cx="250" cy="150" r="14" fill="var(--color-primary-bg)" />
-                        <text x="250" y="178" fill="var(--color-fg)" fontSize="11" fontWeight="700" textAnchor="middle">Turn chaos into a system</text>
+                        <circle cx="250" cy="150" r="18" fill="none" stroke="var(--color-border-strong)" strokeWidth="1" />
+                        <circle cx="250" cy="150" r="10" fill="var(--color-fg)" />
+                        <text x="250" y="184" fill="var(--color-fg)" fontSize="10.5" fontWeight="500" fontFamily="Geist Mono, monospace" textAnchor="middle">MANIAC VAULT</text>
 
                         {/* Connected Nodes */}
-                        <circle cx="150" cy="90" r="10" fill="var(--color-fg-secondary)" />
-                        <text x="150" y="74" fill="var(--color-fg-secondary)" fontSize="10" fontWeight="600" textAnchor="middle">Local Storage</text>
+                        <circle cx="150" cy="90" r="7" fill="var(--color-fg-secondary)" />
+                        <text x="150" y="74" fill="var(--color-fg-secondary)" fontSize="10" fontFamily="Geist Mono, monospace" textAnchor="middle">Local Storage</text>
 
-                        <circle cx="350" cy="80" r="10" fill="var(--color-fg-secondary)" />
-                        <text x="350" y="64" fill="var(--color-fg-secondary)" fontSize="10" fontWeight="600" textAnchor="middle">Block Canvas</text>
+                        <circle cx="350" cy="80" r="7" fill="var(--color-fg-secondary)" />
+                        <text x="350" y="64" fill="var(--color-fg-secondary)" fontSize="10" fontFamily="Geist Mono, monospace" textAnchor="middle">Block Canvas</text>
 
-                        <circle cx="170" cy="220" r="9" fill="var(--color-fg-tertiary)" />
-                        <text x="170" y="244" fill="var(--color-fg-secondary)" fontSize="10" fontWeight="600" textAnchor="middle">Active Recall</text>
+                        <circle cx="170" cy="220" r="6" fill="var(--color-fg-tertiary)" />
+                        <text x="170" y="242" fill="var(--color-fg-secondary)" fontSize="10" fontFamily="Geist Mono, monospace" textAnchor="middle">Active Recall</text>
 
-                        <circle cx="340" cy="210" r="9" fill="var(--color-fg-tertiary)" />
-                        <text x="340" y="234" fill="var(--color-fg-secondary)" fontSize="10" fontWeight="600" textAnchor="middle">Databases</text>
+                        <circle cx="340" cy="210" r="6" fill="var(--color-fg-tertiary)" />
+                        <text x="340" y="232" fill="var(--color-fg-secondary)" fontSize="10" fontFamily="Geist Mono, monospace" textAnchor="middle">Databases</text>
 
-                        <circle cx="80" cy="120" r="6" fill="var(--color-fg-muted)" />
-                        <circle cx="420" cy="110" r="6" fill="var(--color-fg-muted)" />
-                        <circle cx="100" cy="240" r="6" fill="var(--color-fg-muted)" />
-                        <circle cx="410" cy="220" r="6" fill="var(--color-fg-muted)" />
+                        <circle cx="80" cy="120" r="4" fill="var(--color-fg-muted)" />
+                        <circle cx="420" cy="110" r="4" fill="var(--color-fg-muted)" />
+                        <circle cx="100" cy="240" r="4" fill="var(--color-fg-muted)" />
+                        <circle cx="410" cy="220" r="4" fill="var(--color-fg-muted)" />
                       </svg>
-                      <div style={{ position: 'absolute', bottom: '12px', right: '14px', background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', padding: '4px 10px', borderRadius: 'var(--radius-sm)', fontSize: '11px', color: 'var(--text-tertiary)', boxShadow: 'var(--shadow-sm)' }}>
-                        Live 2D Force-Directed Simulation
+                      <div style={{ position: 'absolute', bottom: '12px', right: '12px', background: 'var(--color-bg)', border: '1px solid var(--color-border)', padding: '3px 8px', borderRadius: 'var(--radius-xs)', fontFamily: 'var(--font-mono)', fontSize: '10.5px', color: 'var(--color-fg-tertiary)' }}>
+                        2D FORCE TOPOLOGY · 9 NODES
                       </div>
                     </div>
                   )}
@@ -480,79 +532,87 @@ export default function LandingPage() {
         </section>
 
         {/* ====================================================================
-            Section 1: Unified Architecture (Everything You Need in One Workspace)
+            Section 1: Unified Architecture (Ruled 3×2 Hairline Matrix)
             ==================================================================== */}
-        <section id="features" className="landing-section landing-section-border" aria-labelledby="heading-everything">
+        <section id="features" className="landing-section" aria-labelledby="heading-everything">
           <div className="landing-container">
-            <div className="section-tag">Unified Architecture</div>
-            <h2 id="heading-everything" className="section-heading">
-              Everything You Need in One Sovereign Workspace
-            </h2>
-            <p className="section-lead">
-              Turn chaos into a system. Eliminate fragmented apps and consolidate writing, structured databases, habit trackers, and memory reinforcement into a single local-first environment.
-            </p>
-
-            <div className="features-grid-3">
-              <article className="feature-card">
-                <div className="feature-icon-wrapper">
-                  <Layers size={22} />
-                </div>
-                <h3 className="feature-title">Modular Block Canvas</h3>
-                <p className="feature-desc">
-                  Rich text paragraphs, headers, checklists, callouts, and code blocks. Reorder with fluid drag handles or type <kbd className="landing-kbd">/</kbd> to command the page.
-                </p>
-              </article>
-
-              <article className="feature-card">
-                <div className="feature-icon-wrapper">
-                  <Database size={22} />
-                </div>
-                <h3 className="feature-title">Multi-View Relational Data</h3>
-                <p className="feature-desc">
-                  Build structured databases directly inside documents. Switch seamlessly between Table grids, Kanban workflow boards, and Calendar agendas with custom tags.
-                </p>
-              </article>
-
-              <article className="feature-card">
-                <div className="feature-icon-wrapper">
-                  <Brain size={22} />
-                </div>
-                <h3 className="feature-title">Active Recall &amp; SRS</h3>
-                <p className="feature-desc">
-                  Turn passive notes into active knowledge. Automated spaced repetition intervals prevent memory decay and reinforce long-term mastery based on cognitive science.
-                </p>
-              </article>
-
-              <article className="feature-card">
-                <div className="feature-icon-wrapper">
-                  <Share2 size={22} />
-                </div>
-                <h3 className="feature-title">Bidirectional Knowledge Graph</h3>
-                <p className="feature-desc">
-                  Explore connections between thoughts in real-time with dynamic 2D force-directed graph visualization and automated bidirectional backlinks.
-                </p>
-              </article>
-
-              <article className="feature-card">
-                <div className="feature-icon-wrapper">
-                  <HardDrive size={22} />
-                </div>
-                <h3 className="feature-title">Local-First Storage</h3>
-                <p className="feature-desc">
-                  Your data lives strictly in your browser's IndexedDB via Dexie.js. No mandatory account creation, zero cloud lock-in, and instant millisecond response times.
-                </p>
-              </article>
-
-              <article className="feature-card">
-                <div className="feature-icon-wrapper">
-                  <Lock size={22} />
-                </div>
-                <h3 className="feature-title">AES-256-GCM Vault Security</h3>
-                <p className="feature-desc">
-                  Lock private pages with a master password derived via WebCrypto. Sensitive content is encrypted client-side before touching disk storage.
-                </p>
-              </article>
+            <div className="section-header-block">
+              <div className="section-tag">01 / Unified Architecture</div>
+              <h2 id="heading-everything" className="section-heading">
+                Everything you need in one sovereign workspace.
+              </h2>
+              <p className="section-lead">
+                Eliminate fragmented apps and consolidate writing, structured databases, habit trackers, and memory reinforcement into a single local-first environment.
+              </p>
             </div>
+          </div>
+
+          <div className="features-grid-3">
+            <article className="feature-card">
+              <div className="feature-card-top">
+                <div className="feature-icon-wrapper"><Layers size={17} /></div>
+                <span className="feature-index">01</span>
+              </div>
+              <h3 className="feature-title">Modular Block Canvas</h3>
+              <p className="feature-desc">
+                Rich text paragraphs, headers, checklists, callouts, and code blocks. Reorder with fluid drag handles or type <kbd className="landing-kbd">/</kbd> to command the page.
+              </p>
+            </article>
+
+            <article className="feature-card">
+              <div className="feature-card-top">
+                <div className="feature-icon-wrapper"><Database size={17} /></div>
+                <span className="feature-index">02</span>
+              </div>
+              <h3 className="feature-title">Multi-View Relational Data</h3>
+              <p className="feature-desc">
+                Build structured databases directly inside documents. Switch seamlessly between Table grids, Kanban workflow boards, and Calendar agendas with custom tags.
+              </p>
+            </article>
+
+            <article className="feature-card">
+              <div className="feature-card-top">
+                <div className="feature-icon-wrapper"><Brain size={17} /></div>
+                <span className="feature-index">03</span>
+              </div>
+              <h3 className="feature-title">Active Recall &amp; SRS</h3>
+              <p className="feature-desc">
+                Turn passive notes into active knowledge. Automated spaced repetition intervals prevent memory decay and reinforce long-term mastery based on cognitive science.
+              </p>
+            </article>
+
+            <article className="feature-card">
+              <div className="feature-card-top">
+                <div className="feature-icon-wrapper"><Share2 size={17} /></div>
+                <span className="feature-index">04</span>
+              </div>
+              <h3 className="feature-title">Bidirectional Knowledge Graph</h3>
+              <p className="feature-desc">
+                Explore connections between thoughts in real-time with dynamic 2D force-directed graph visualization and automated bidirectional backlinks.
+              </p>
+            </article>
+
+            <article className="feature-card">
+              <div className="feature-card-top">
+                <div className="feature-icon-wrapper"><HardDrive size={17} /></div>
+                <span className="feature-index">05</span>
+              </div>
+              <h3 className="feature-title">Local-First Storage</h3>
+              <p className="feature-desc">
+                Your data lives strictly in your browser&apos;s IndexedDB via Dexie.js. No mandatory account creation, zero cloud lock-in, and instant millisecond response times.
+              </p>
+            </article>
+
+            <article className="feature-card">
+              <div className="feature-card-top">
+                <div className="feature-icon-wrapper"><Lock size={17} /></div>
+                <span className="feature-index">06</span>
+              </div>
+              <h3 className="feature-title">AES-256-GCM Vault Security</h3>
+              <p className="feature-desc">
+                Lock private pages with a master password derived via WebCrypto. Sensitive content is encrypted client-side before touching disk storage.
+              </p>
+            </article>
           </div>
         </section>
 
@@ -560,47 +620,54 @@ export default function LandingPage() {
             Section 2: Multi-View Databases & Trackers
             ==================================================================== */}
         <section id="databases" className="landing-section landing-section-border" aria-labelledby="heading-databases">
+          <span className="crosshair tl" aria-hidden="true" />
+          <span className="crosshair tr" aria-hidden="true" />
           <div className="landing-container">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '36px', flexWrap: 'wrap', gap: '20px' }}>
               <div>
-                <div className="section-tag">Structured Data</div>
-                <h2 id="heading-databases" className="section-heading" style={{ marginBottom: '8px' }}>
-                  Track What Matters
+                <div className="section-tag">02 / Structured Data</div>
+                <h2 id="heading-databases" className="section-heading" style={{ marginBottom: '10px' }}>
+                  Track what matters.
                 </h2>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '16px', maxWidth: '640px', margin: 0 }}>
+                <p className="section-lead">
                   Embed relational databases and habit trackers seamlessly alongside your writing.
                 </p>
               </div>
 
               {/* View Switcher Controls */}
-              <div style={{ display: 'flex', gap: '6px', background: 'var(--bg-secondary)', padding: '4px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-default)' }}>
+              <div className="db-switcher-tabs" role="tablist">
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={dbViewTab === 'table'}
                   onClick={() => setDbViewTab('table')}
-                  style={{ padding: '6px 14px', borderRadius: 'var(--radius-sm)', border: 'none', background: dbViewTab === 'table' ? 'var(--bg-active)' : 'transparent', color: dbViewTab === 'table' ? 'var(--text-primary)' : 'var(--text-secondary)', fontSize: '13px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontFamily: 'inherit' }}
+                  className={`db-switcher-btn ${dbViewTab === 'table' ? 'active' : ''}`}
                 >
-                  <Table size={14} /> Table View
+                  <Table size={13} /> Table
                 </button>
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={dbViewTab === 'board'}
                   onClick={() => setDbViewTab('board')}
-                  style={{ padding: '6px 14px', borderRadius: 'var(--radius-sm)', border: 'none', background: dbViewTab === 'board' ? 'var(--bg-active)' : 'transparent', color: dbViewTab === 'board' ? 'var(--text-primary)' : 'var(--text-secondary)', fontSize: '13px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontFamily: 'inherit' }}
+                  className={`db-switcher-btn ${dbViewTab === 'board' ? 'active' : ''}`}
                 >
-                  <Kanban size={14} /> Kanban Board
+                  <Kanban size={13} /> Board
                 </button>
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={dbViewTab === 'calendar'}
                   onClick={() => setDbViewTab('calendar')}
-                  style={{ padding: '6px 14px', borderRadius: 'var(--radius-sm)', border: 'none', background: dbViewTab === 'calendar' ? 'var(--bg-active)' : 'transparent', color: dbViewTab === 'calendar' ? 'var(--text-primary)' : 'var(--text-secondary)', fontSize: '13px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontFamily: 'inherit' }}
+                  className={`db-switcher-btn ${dbViewTab === 'calendar' ? 'active' : ''}`}
                 >
-                  <Calendar size={14} /> Calendar Log
+                  <Calendar size={13} /> Calendar
                 </button>
               </div>
             </div>
 
-            {/* View Tab 1: Table */}
             {dbViewTab === 'table' && (
-              <div className="demo-table-wrapper" style={{ padding: '0' }}>
+              <div className="demo-table-wrapper">
                 <table className="demo-table">
                   <thead>
                     <tr>
@@ -613,20 +680,20 @@ export default function LandingPage() {
                   <tbody>
                     <tr>
                       <td>Sovereign Knowledge Vault</td>
-                      <td><span style={{ background: 'var(--color-surface-2)', color: 'var(--color-fg)', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600 }}>Architecture</span></td>
-                      <td><span className="demo-status-pill done">● Complete</span></td>
+                      <td><span className="demo-tag">Architecture</span></td>
+                      <td><span className="demo-status-pill done">Complete</span></td>
                       <td>100% (7/7 days)</td>
                     </tr>
                     <tr>
                       <td>Daily Spaced Repetition Review</td>
-                      <td><span style={{ background: 'var(--color-surface-2)', color: 'var(--color-fg)', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600 }}>Cognition</span></td>
-                      <td><span className="demo-status-pill done">● Streak: 12d</span></td>
+                      <td><span className="demo-tag">Cognition</span></td>
+                      <td><span className="demo-status-pill done">Streak: 12d</span></td>
                       <td>85% (6/7 days)</td>
                     </tr>
                     <tr>
                       <td>Weekly System Review</td>
-                      <td><span style={{ background: 'var(--color-surface-2)', color: 'var(--color-fg)', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600 }}>Productivity</span></td>
-                      <td><span className="demo-status-pill progress">● In Progress</span></td>
+                      <td><span className="demo-tag">Productivity</span></td>
+                      <td><span className="demo-status-pill progress">In Progress</span></td>
                       <td>50% (3/7 days)</td>
                     </tr>
                   </tbody>
@@ -634,64 +701,62 @@ export default function LandingPage() {
               </div>
             )}
 
-            {/* View Tab 2: Board */}
             {dbViewTab === 'board' && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
-                {/* Column 1 */}
-                <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-lg)', padding: '16px' }}>
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-tertiary)', textTransform: 'uppercase', marginBottom: '12px', display: 'flex', justifyContent: 'space-between' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1px', background: 'var(--color-border-subtle)', border: '1px solid var(--color-border-subtle)' }}>
+                <div style={{ background: 'var(--color-bg)', padding: '20px' }}>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', fontWeight: 500, color: 'var(--color-fg-tertiary)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '14px', display: 'flex', justifyContent: 'space-between' }}>
                     <span>To-Do</span>
-                    <span>1</span>
+                    <span>01</span>
                   </div>
-                  <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', padding: '14px', marginBottom: '10px' }}>
-                    <div style={{ fontWeight: 600, fontSize: '14px', marginBottom: '6px' }}>Export Vault Backup</div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-tertiary)' }}>Download full JSON snapshot</div>
+                  <div style={{ background: 'var(--color-surface-2)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '14px' }}>
+                    <div style={{ fontWeight: 500, fontSize: '13.5px', color: 'var(--color-fg)', marginBottom: '4px' }}>Export Vault Backup</div>
+                    <div style={{ fontSize: '12px', color: 'var(--color-fg-tertiary)' }}>Download full JSON snapshot</div>
                   </div>
                 </div>
 
-                {/* Column 2 */}
-                <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-lg)', padding: '16px' }}>
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--color-fg)', textTransform: 'uppercase', marginBottom: '12px', display: 'flex', justifyContent: 'space-between' }}>
+                <div style={{ background: 'var(--color-bg)', padding: '20px' }}>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', fontWeight: 500, color: 'var(--color-fg-secondary)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '14px', display: 'flex', justifyContent: 'space-between' }}>
                     <span>In Progress</span>
-                    <span>1</span>
+                    <span>01</span>
                   </div>
-                  <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '14px', marginBottom: '10px' }}>
-                    <div style={{ fontWeight: 600, fontSize: '14px', marginBottom: '6px' }}>Active Recall Review</div>
-                    <div style={{ fontSize: '12px', color: 'var(--color-fg)' }}>4 notes due for practice</div>
+                  <div style={{ background: 'var(--color-surface-2)', border: '1px solid var(--color-border-strong)', borderRadius: 'var(--radius-md)', padding: '14px' }}>
+                    <div style={{ fontWeight: 500, fontSize: '13.5px', color: 'var(--color-fg)', marginBottom: '4px' }}>Active Recall Review</div>
+                    <div style={{ fontSize: '12px', color: 'var(--color-fg-secondary)' }}>4 notes due for practice</div>
                   </div>
                 </div>
 
-                {/* Column 3 */}
-                <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-lg)', padding: '16px' }}>
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--success)', textTransform: 'uppercase', marginBottom: '12px', display: 'flex', justifyContent: 'space-between' }}>
+                <div style={{ background: 'var(--color-bg)', padding: '20px' }}>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', fontWeight: 500, color: 'var(--color-fg)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '14px', display: 'flex', justifyContent: 'space-between' }}>
                     <span>Completed</span>
-                    <span>2</span>
+                    <span>02</span>
                   </div>
-                  <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', padding: '14px', marginBottom: '10px' }}>
-                    <div style={{ fontWeight: 600, fontSize: '14px', marginBottom: '6px' }}>Notion Workspace Import</div>
-                    <div style={{ fontSize: '12px', color: 'var(--success)' }}>All sub-pages preserved</div>
+                  <div style={{ background: 'var(--color-surface-3)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '14px' }}>
+                    <div style={{ fontWeight: 500, fontSize: '13.5px', color: 'var(--color-fg)', marginBottom: '4px' }}>Notion Workspace Import</div>
+                    <div style={{ fontSize: '12px', color: 'var(--color-fg-secondary)' }}>All sub-pages preserved</div>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* View Tab 3: Calendar */}
             {dbViewTab === 'calendar' && (
-              <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-xl)', padding: '24px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                  <div style={{ fontWeight: 700, fontSize: '16px' }}>Activity Timeline</div>
-                  <span style={{ fontSize: '12px', color: 'var(--success)', fontWeight: 600 }}>● Active Momentum</span>
+              <div style={{ background: 'var(--color-bg)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '24px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
+                  <div style={{ fontWeight: 600, fontSize: '15px', color: 'var(--color-fg)', letterSpacing: '-0.01em' }}>Activity Timeline</div>
+                  <span className="demo-count-badge">ACTIVE MOMENTUM</span>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '6px', textAlign: 'center', fontSize: '12px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '1px', background: 'var(--color-border-subtle)', border: '1px solid var(--color-border-subtle)', textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '11px' }}>
                   {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
-                    <div key={day} style={{ padding: '6px', color: 'var(--text-tertiary)', fontWeight: 600 }}>{day}</div>
+                    <div key={day} style={{ padding: '8px', background: 'var(--color-surface-2)', color: 'var(--color-fg-tertiary)', fontWeight: 500, textTransform: 'uppercase' }}>{day}</div>
                   ))}
-                  {Array.from({ length: 31 }).map((_, i) => (
-                    <div key={i} style={{ height: '48px', background: i >= 20 ? 'var(--block-bg-tint-blue)' : 'var(--bg-hover)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px' }}>
-                      <span style={{ fontSize: '11px', color: i >= 20 ? 'var(--info)' : 'var(--text-secondary)' }}>{i + 1}</span>
-                      {i >= 20 && <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: 'var(--info)' }} />}
-                    </div>
-                  ))}
+                  {Array.from({ length: 31 }).map((_, i) => {
+                    const active = i >= 20;
+                    return (
+                      <div key={i} style={{ height: '48px', background: active ? 'var(--color-surface-4)' : 'var(--color-bg)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                        <span style={{ color: active ? 'var(--color-fg)' : 'var(--color-fg-muted)', fontWeight: active ? 600 : 400 }}>{i + 1}</span>
+                        {active && <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: 'var(--color-fg)' }} />}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -702,51 +767,73 @@ export default function LandingPage() {
             Section 3: Local-First Architecture
             ==================================================================== */}
         <section id="local-first" className="landing-section landing-section-border" aria-labelledby="heading-local-first">
+          <span className="crosshair tl" aria-hidden="true" />
+          <span className="crosshair tr" aria-hidden="true" />
           <div className="landing-container">
             <div className="feature-split">
               <div>
-                <div className="section-tag">Data Sovereignty</div>
+                <div className="section-tag">03 / Data Sovereignty</div>
                 <h2 id="heading-local-first" className="section-heading">
-                  A Local-First Workspace Built Around Your Data
+                  A local-first workspace built around your data.
                 </h2>
-                <p className="feature-desc" style={{ fontSize: '16px', marginBottom: '24px' }}>
+                <p className="section-lead" style={{ marginBottom: '24px' }}>
                   Traditional productivity tools store your thoughts on third-party servers, exposing your personal information to network outages, subscription paywalls, and privacy risks. MANIAC reverses this paradigm.
                 </p>
 
-                <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 32px 0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  <li style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
-                    <CheckCircle2 size={18} style={{ color: 'var(--success)', flexShrink: 0, marginTop: '3px' }} />
+                <ul className="check-list-mono">
+                  <li>
+                    <CheckCircle2 size={16} className="check-list-mono-icon" />
                     <span><strong>100% Offline Capable:</strong> Create, edit, query, and organize without requiring an internet connection.</span>
                   </li>
-                  <li style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
-                    <CheckCircle2 size={18} style={{ color: 'var(--success)', flexShrink: 0, marginTop: '3px' }} />
+                  <li>
+                    <CheckCircle2 size={16} className="check-list-mono-icon" />
                     <span><strong>Zero-Latency Interaction:</strong> Reads and writes resolve instantly against IndexedDB without waiting for round-trip server APIs.</span>
                   </li>
-                  <li style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
-                    <CheckCircle2 size={18} style={{ color: 'var(--success)', flexShrink: 0, marginTop: '3px' }} />
+                  <li>
+                    <CheckCircle2 size={16} className="check-list-mono-icon" />
                     <span><strong>Full JSON Data Export:</strong> Export your entire database, pages, and trackers with a single click at any time.</span>
                   </li>
                 </ul>
 
                 <Link to="/app" className="btn-hero-secondary">
-                  Launch Local Workspace
+                  Launch Local Workspace <ArrowRight size={14} />
                 </Link>
               </div>
 
               <div className="feature-split-visual">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
-                  <Shield size={20} style={{ color: 'var(--success)' }} />
-                  <span style={{ fontWeight: 700, fontSize: '15px' }}>Client-Side Security Pipeline</span>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Shield size={16} style={{ color: 'var(--color-fg)' }} />
+                    <span style={{ fontWeight: 500, fontSize: '13.5px', color: 'var(--color-fg)' }}>Client-Side Security Pipeline</span>
+                  </div>
+                  <span className="demo-count-badge">LOCAL ONLY</span>
                 </div>
 
-                <div style={{ background: 'var(--bg-primary)', borderRadius: 'var(--radius-md)', padding: '16px', border: '1px solid var(--border-subtle)', fontFamily: 'var(--font-mono)', fontSize: '12px', lineHeight: 1.7, color: 'var(--text-secondary)' }}>
-                  <div style={{ color: 'var(--success)' }}>// Storage Architecture Specification</div>
-                  <div>Storage Engine: IndexedDB (Dexie.js v4)</div>
-                  <div>Crypto Engine: WebCrypto API (AES-256-GCM)</div>
-                  <div>Key Derivation: PBKDF2 with SHA-256</div>
-                  <div>Background Worker: Dedicated WebWorker Thread</div>
-                  <div>Multiplayer Sync: BroadcastChannel + Yjs CRDT</div>
-                  <div style={{ color: 'var(--info)', marginTop: '8px' }}>[Status] 100% Client-Side Local Execution Verified</div>
+                <div className="spec-pipeline-list">
+                  <div className="spec-pipeline-row">
+                    <span className="spec-pipeline-key">STORAGE_ENGINE</span>
+                    <span className="spec-pipeline-val">IndexedDB (Dexie.js v4)</span>
+                  </div>
+                  <div className="spec-pipeline-row">
+                    <span className="spec-pipeline-key">CIPHER</span>
+                    <span className="spec-pipeline-val">WebCrypto AES-256-GCM</span>
+                  </div>
+                  <div className="spec-pipeline-row">
+                    <span className="spec-pipeline-key">KEY_DERIVATION</span>
+                    <span className="spec-pipeline-val">PBKDF2 / SHA-256</span>
+                  </div>
+                  <div className="spec-pipeline-row">
+                    <span className="spec-pipeline-key">WORKER_THREAD</span>
+                    <span className="spec-pipeline-val">Dedicated WebWorker</span>
+                  </div>
+                  <div className="spec-pipeline-row">
+                    <span className="spec-pipeline-key">CROSS_TAB_SYNC</span>
+                    <span className="spec-pipeline-val">BroadcastChannel + Yjs CRDT</span>
+                  </div>
+                  <div className="spec-pipeline-row" style={{ background: 'var(--color-surface-3)' }}>
+                    <span className="spec-pipeline-key">EXECUTION_STATUS</span>
+                    <span className="spec-pipeline-val">● Client-Side Verified</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -754,116 +841,119 @@ export default function LandingPage() {
         </section>
 
         {/* ====================================================================
-            Section 3.5: The Sovereign Mind Stack (Structure Meets Mindful Clarity)
+            Section 3.5: The Sovereign Mind Stack
             ==================================================================== */}
         <section id="cognitive-stack" className="landing-section landing-section-border" aria-labelledby="heading-cognitive-stack">
+          <span className="crosshair tl" aria-hidden="true" />
+          <span className="crosshair tr" aria-hidden="true" />
           <div className="landing-container">
-            <div style={{ textAlign: 'center', marginBottom: '48px' }}>
-              <div className="section-tag">Cognitive Architecture &amp; Focus</div>
+            <div className="section-header-block centered">
+              <div className="section-tag">04 / Cognitive Architecture &amp; Focus</div>
               <h2 id="heading-cognitive-stack" className="section-heading">
-                The Sovereign Mind Stack: Structure Meets Mindful Clarity
+                The Sovereign Mind Stack.
               </h2>
               <p className="section-lead" style={{ margin: '0 auto' }}>
                 Building an external second brain is only half the equation. Peak cognitive performance requires structured knowledge execution on your device, and calm mental clarity in your daily routine.
               </p>
             </div>
+          </div>
 
-            <div className="sovereign-stack-grid">
-              {/* Pillar 1: MANIAC Workspace */}
-              <article className="sovereign-pillar-card maniac-pillar">
-                <div className="sovereign-pillar-header">
-                  <div className="sovereign-pillar-badge maniac-badge">
-                    <Database size={13} />
-                    <span>External Knowledge Architecture</span>
-                  </div>
-                  <h3 className="sovereign-pillar-title">MANIAC Workspace</h3>
-                  <p className="sovereign-pillar-desc">
-                    A sovereign canvas to turn chaos into structured, interconnected systems—stored locally on your device with zero cloud latency.
-                  </p>
+          <div className="sovereign-stack-grid">
+            {/* Pillar 1: MANIAC Workspace */}
+            <article className="sovereign-pillar-card">
+              <div className="sovereign-pillar-header">
+                <div className="sovereign-pillar-badge">
+                  <Database size={12} />
+                  <span>External Knowledge Architecture</span>
                 </div>
+                <h3 className="sovereign-pillar-title">MANIAC Workspace</h3>
+                <p className="sovereign-pillar-desc">
+                  A sovereign canvas to turn chaos into structured, interconnected systems—stored locally on your device with zero cloud latency.
+                </p>
+              </div>
 
-                <div className="sovereign-pillar-features">
-                  <div className="sovereign-pillar-feature-item">
-                    <CheckCircle2 size={16} className="pillar-feature-icon" />
-                    <span><strong>Relational Databases:</strong> Interactive Table, Kanban Board, and Calendar views for tasks, habits, and projects.</span>
-                  </div>
-                  <div className="sovereign-pillar-feature-item">
-                    <CheckCircle2 size={16} className="pillar-feature-icon" />
-                    <span><strong>Active Recall &amp; SRS:</strong> Automated Leitner spaced repetition to convert notes into permanent memory.</span>
-                  </div>
-                  <div className="sovereign-pillar-feature-item">
-                    <CheckCircle2 size={16} className="pillar-feature-icon" />
-                    <span><strong>Local Data Sovereignty:</strong> High-performance IndexedDB engine with client-side AES-256-GCM encryption.</span>
-                  </div>
+              <div className="sovereign-pillar-features">
+                <div className="sovereign-pillar-feature-item">
+                  <CheckCircle2 size={15} className="pillar-feature-icon" />
+                  <span><strong>Relational Databases:</strong> Interactive Table, Kanban Board, and Calendar views for tasks, habits, and projects.</span>
                 </div>
-
-                <div className="sovereign-pillar-footer">
-                  <Link to="/app" className="sovereign-stack-btn primary">
-                    <span>Launch Local Workspace</span>
-                    <ArrowRight size={14} />
-                  </Link>
+                <div className="sovereign-pillar-feature-item">
+                  <CheckCircle2 size={15} className="pillar-feature-icon" />
+                  <span><strong>Active Recall &amp; SRS:</strong> Automated Leitner spaced repetition to convert notes into permanent memory.</span>
                 </div>
-              </article>
-
-              {/* Pillar 2: ReAlign Companion */}
-              <article className="sovereign-pillar-card realign-pillar">
-                <div className="sovereign-pillar-header">
-                  <div className="sovereign-pillar-badge realalign-badge">
-                    <Brain size={13} />
-                    <span>Recommended Cognitive Companion</span>
-                  </div>
-                  <h3 className="sovereign-pillar-title">
-                    <a
-                      href="https://getrealign.in/"
-                      target="_blank"
-                      rel="noopener"
-                      className="sovereign-title-link"
-                    >
-                      ReAlign
-                      <ArrowUpRight size={18} className="sovereign-title-icon" />
-                    </a>
-                  </h3>
-                  <p className="sovereign-pillar-desc">
-                    An evidence-informed, privacy-first emotional wellness and mindful reflection platform to untangle racing thoughts and cultivate inner clarity.
-                  </p>
+                <div className="sovereign-pillar-feature-item">
+                  <CheckCircle2 size={15} className="pillar-feature-icon" />
+                  <span><strong>Local Data Sovereignty:</strong> High-performance IndexedDB engine with client-side AES-256-GCM encryption.</span>
                 </div>
+              </div>
 
-                <div className="sovereign-pillar-features">
-                  <div className="sovereign-pillar-feature-item">
-                    <CheckCircle2 size={16} className="pillar-feature-icon teal" />
-                    <span><strong>Evidence-Informed AI Journaling:</strong> Guided reflection sessions to reframe cognitive distortions and stop overthinking.</span>
-                  </div>
-                  <div className="sovereign-pillar-feature-item">
-                    <CheckCircle2 size={16} className="pillar-feature-icon teal" />
-                    <span><strong>Emotional Granularity &amp; Mood Tracking:</strong> 11-layer psychological analysis mapping affective trends and triggers.</span>
-                  </div>
-                  <div className="sovereign-pillar-feature-item">
-                    <CheckCircle2 size={16} className="pillar-feature-icon teal" />
-                    <span><strong>Zero-Knowledge Security:</strong> Bank-grade AES-256 encryption ensuring reflections remain confidential with zero ads or tracking.</span>
-                  </div>
+              <div className="sovereign-pillar-footer">
+                <Link to="/app" className="sovereign-stack-btn primary">
+                  <span>Launch Local Workspace</span>
+                  <ArrowRight size={14} />
+                </Link>
+              </div>
+            </article>
+
+            {/* Pillar 2: ReAlign Companion */}
+            <article className="sovereign-pillar-card">
+              <div className="sovereign-pillar-header">
+                <div className="sovereign-pillar-badge">
+                  <Brain size={12} />
+                  <span>Recommended Cognitive Companion</span>
                 </div>
-
-                <div className="sovereign-pillar-footer">
+                <h3 className="sovereign-pillar-title">
                   <a
                     href="https://getrealign.in/"
                     target="_blank"
                     rel="noopener"
-                    className="sovereign-stack-btn secondary"
-                    id="sovereign-realign-link"
+                    className="sovereign-title-link"
                   >
-                    <span>Visit ReAlign (getrealign.in)</span>
-                    <ArrowUpRight size={14} />
+                    ReAlign
+                    <ArrowUpRight size={18} className="sovereign-title-icon" />
                   </a>
-                </div>
-              </article>
-            </div>
+                </h3>
+                <p className="sovereign-pillar-desc">
+                  An evidence-informed, privacy-first emotional wellness and mindful reflection platform to untangle racing thoughts and cultivate inner clarity.
+                </p>
+              </div>
 
-            {/* Editorial Synthesis Callout */}
+              <div className="sovereign-pillar-features">
+                <div className="sovereign-pillar-feature-item">
+                  <CheckCircle2 size={15} className="pillar-feature-icon" />
+                  <span><strong>Evidence-Informed AI Journaling:</strong> Guided reflection sessions to reframe cognitive distortions and stop overthinking.</span>
+                </div>
+                <div className="sovereign-pillar-feature-item">
+                  <CheckCircle2 size={15} className="pillar-feature-icon" />
+                  <span><strong>Emotional Granularity &amp; Mood Tracking:</strong> 11-layer psychological analysis mapping affective trends and triggers.</span>
+                </div>
+                <div className="sovereign-pillar-feature-item">
+                  <CheckCircle2 size={15} className="pillar-feature-icon" />
+                  <span><strong>Zero-Knowledge Security:</strong> Bank-grade AES-256 encryption ensuring reflections remain confidential with zero ads or tracking.</span>
+                </div>
+              </div>
+
+              <div className="sovereign-pillar-footer">
+                <a
+                  href="https://getrealign.in/"
+                  target="_blank"
+                  rel="noopener"
+                  className="sovereign-stack-btn secondary"
+                  id="sovereign-realign-link"
+                >
+                  <span>Visit ReAlign (getrealign.in)</span>
+                  <ArrowUpRight size={14} />
+                </a>
+              </div>
+            </article>
+          </div>
+
+          <div className="landing-container">
             <div className="sovereign-editorial-callout">
               <div className="sovereign-callout-icon">
-                <Brain size={22} />
+                <Brain size={18} />
               </div>
-              <div className="sovereign-callout-body">
+              <div>
                 <h4 className="sovereign-callout-heading">Why Decoupling External Systems from Internal Reflection Matters</h4>
                 <p className="sovereign-callout-text">
                   High-performing thinkers and knowledge workers often suffer from mental fragmentation when they mix raw, emotional rumination directly into structured project roadmaps. By decoupling structured task execution in MANIAC from mindful decompression in <a href="https://getrealign.in/" target="_blank" rel="noopener" className="sovereign-inline-link">ReAlign</a>, you protect your focus, identify emotional blind spots, and cultivate enduring mental stamina—all while preserving strict zero-knowledge privacy.
@@ -877,60 +967,62 @@ export default function LandingPage() {
             Section 4: Comparison Matrix
             ==================================================================== */}
         <section id="comparison" className="landing-section landing-section-border" aria-labelledby="heading-comparison">
+          <span className="crosshair tl" aria-hidden="true" />
+          <span className="crosshair tr" aria-hidden="true" />
           <div className="landing-container">
-            <div style={{ textAlign: 'center', marginBottom: '48px' }}>
-              <div className="section-tag">Architectural Comparison</div>
+            <div className="section-header-block centered">
+              <div className="section-tag">05 / Architectural Comparison</div>
               <h2 id="heading-comparison" className="section-heading">
-                Why Local-First Changes Everything
+                Why local-first changes everything.
               </h2>
               <p className="section-lead" style={{ margin: '0 auto' }}>
                 Compare sovereign local computing with conventional cloud-based workspace platforms.
               </p>
             </div>
+          </div>
 
-            <div className="comparison-matrix-wrapper">
-              <table className="comparison-matrix">
-                <thead>
-                  <tr>
-                    <th>Capability</th>
-                    <th className="highlight">MANIAC Workspace</th>
-                    <th>Legacy Cloud Tools</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td><strong>Data Storage</strong></td>
-                    <td className="highlight"><span className="comparison-check"><Check size={16} /> Local Device (IndexedDB)</span></td>
-                    <td><span className="comparison-cross"><X size={16} /> Remote Third-Party Servers</span></td>
-                  </tr>
-                  <tr>
-                    <td><strong>Offline Reliability</strong></td>
-                    <td className="highlight"><span className="comparison-check"><Check size={16} /> 100% Native Zero-Latency</span></td>
-                    <td><span className="comparison-cross"><X size={16} /> Degraded or Blocked</span></td>
-                  </tr>
-                  <tr>
-                    <td><strong>Hardware Encryption</strong></td>
-                    <td className="highlight"><span className="comparison-check"><Check size={16} /> Client-Side AES-256-GCM</span></td>
-                    <td><span className="comparison-cross"><X size={16} /> Plaintext on Cloud DBs</span></td>
-                  </tr>
-                  <tr>
-                    <td><strong>Cognitive Active Recall</strong></td>
-                    <td className="highlight"><span className="comparison-check"><Check size={16} /> Integrated Spaced Repetition</span></td>
-                    <td><span className="comparison-cross"><X size={16} /> Requires Extra Plugin / App</span></td>
-                  </tr>
-                  <tr>
-                    <td><strong>Account Requirement</strong></td>
-                    <td className="highlight"><span className="comparison-check"><Check size={16} /> Zero Registration Required</span></td>
-                    <td><span className="comparison-cross"><X size={16} /> Mandatory Email Login</span></td>
-                  </tr>
-                  <tr>
-                    <td><strong>Notion Migration</strong></td>
-                    <td className="highlight"><span className="comparison-check"><Check size={16} /> In-Browser ZIP Extraction</span></td>
-                    <td><span className="comparison-cross"><X size={16} /> Cloud Upload Processing</span></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+          <div className="comparison-matrix-wrapper">
+            <table className="comparison-matrix">
+              <thead>
+                <tr>
+                  <th>Capability</th>
+                  <th className="highlight">MANIAC Workspace</th>
+                  <th>Legacy Cloud Tools</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Data Storage</td>
+                  <td className="highlight"><span className="comparison-check"><Check size={14} /> Local Device (IndexedDB)</span></td>
+                  <td><span className="comparison-cross"><Minus size={14} /> Remote Third-Party Servers</span></td>
+                </tr>
+                <tr>
+                  <td>Offline Reliability</td>
+                  <td className="highlight"><span className="comparison-check"><Check size={14} /> 100% Native Zero-Latency</span></td>
+                  <td><span className="comparison-cross"><Minus size={14} /> Degraded or Blocked</span></td>
+                </tr>
+                <tr>
+                  <td>Hardware Encryption</td>
+                  <td className="highlight"><span className="comparison-check"><Check size={14} /> Client-Side AES-256-GCM</span></td>
+                  <td><span className="comparison-cross"><Minus size={14} /> Plaintext on Cloud DBs</span></td>
+                </tr>
+                <tr>
+                  <td>Cognitive Active Recall</td>
+                  <td className="highlight"><span className="comparison-check"><Check size={14} /> Integrated Spaced Repetition</span></td>
+                  <td><span className="comparison-cross"><Minus size={14} /> Requires Extra Plugin / App</span></td>
+                </tr>
+                <tr>
+                  <td>Account Requirement</td>
+                  <td className="highlight"><span className="comparison-check"><Check size={14} /> Zero Registration Required</span></td>
+                  <td><span className="comparison-cross"><Minus size={14} /> Mandatory Email Login</span></td>
+                </tr>
+                <tr>
+                  <td>Notion Migration</td>
+                  <td className="highlight"><span className="comparison-check"><Check size={14} /> In-Browser ZIP Extraction</span></td>
+                  <td><span className="comparison-cross"><Minus size={14} /> Cloud Upload Processing</span></td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </section>
 
@@ -938,52 +1030,52 @@ export default function LandingPage() {
             Section 5: Migration & Notion Import
             ==================================================================== */}
         <section id="migration" className="landing-section landing-section-border" aria-labelledby="heading-migration">
+          <span className="crosshair tl" aria-hidden="true" />
+          <span className="crosshair tr" aria-hidden="true" />
           <div className="landing-container">
             <div className="feature-split">
               <div>
-                <div className="section-tag">Frictionless Migration</div>
+                <div className="section-tag">06 / Frictionless Migration</div>
                 <h2 id="heading-migration" className="section-heading">
-                  Bring Your Existing Knowledge With You
+                  Bring your existing knowledge with you.
                 </h2>
-                <p style={{ color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: '24px' }}>
+                <p className="section-lead" style={{ marginBottom: '24px' }}>
                   MANIAC provides a private, local-first alternative to cloud-centered workspace tools, with pages, databases, trackers, rich blocks, and interconnected knowledge.
                 </p>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '28px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px' }}>
-                    <Upload size={16} style={{ color: 'var(--info)' }} />
+                <ul className="check-list-mono">
+                  <li>
+                    <Upload size={15} className="check-list-mono-icon" />
                     <span>Upload standard Notion HTML / Markdown / CSV export ZIP</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px' }}>
-                    <FolderTree size={16} style={{ color: 'var(--info)' }} />
+                  </li>
+                  <li>
+                    <FolderTree size={15} className="check-list-mono-icon" />
                     <span>Recursive DOM traversal recreates nested sub-page hierarchies</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px' }}>
-                    <Shield size={16} style={{ color: 'var(--success)' }} />
+                  </li>
+                  <li>
+                    <Shield size={15} className="check-list-mono-icon" />
                     <span>100% In-Browser JSZip extraction and Dexie database conversion</span>
-                  </div>
-                </div>
+                  </li>
+                </ul>
 
                 <Link to="/app" className="btn-hero-secondary">
-                  Import Notion Workspace
+                  Import Notion Workspace <ArrowRight size={14} />
                 </Link>
               </div>
 
-              <div className="feature-split-visual">
-                <div style={{ textAlign: 'center', padding: '36px 20px' }}>
-                  <div style={{ width: '64px', height: '64px', borderRadius: 'var(--radius-xl)', background: 'var(--color-surface-2)', border: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px', color: 'var(--color-fg)' }}>
-                    <Upload size={28} />
-                  </div>
-                  <div style={{ fontWeight: 700, fontSize: '17px', color: 'var(--text-primary)', marginBottom: '8px' }}>
-                    Client-Side Notion ZIP Parser
-                  </div>
-                  <p style={{ fontSize: '13px', color: 'var(--text-tertiary)', maxWidth: '320px', margin: '0 auto 20px' }}>
-                    Drag and drop your exported ZIP file directly in the settings panel to migrate instantly.
-                  </p>
-                  <Link to="/app" className="btn-hero-primary" style={{ fontSize: '13px', padding: '10px 22px' }}>
-                    Launch Workspace &amp; Import
-                  </Link>
+              <div className="feature-split-visual" style={{ borderStyle: 'dashed', textAlign: 'center', padding: '48px 28px' }}>
+                <div style={{ width: '48px', height: '48px', borderRadius: 'var(--radius-md)', background: 'var(--color-bg)', border: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 18px', color: 'var(--color-fg)' }}>
+                  <Upload size={20} />
                 </div>
+                <div style={{ fontWeight: 600, fontSize: '16px', color: 'var(--color-fg)', marginBottom: '8px', letterSpacing: '-0.02em' }}>
+                  Client-Side Notion ZIP Parser
+                </div>
+                <p style={{ fontSize: '13.5px', color: 'var(--color-fg-secondary)', maxWidth: '320px', margin: '0 auto 24px', lineHeight: 1.6 }}>
+                  Drag and drop your exported ZIP file directly in the settings panel to migrate instantly.
+                </p>
+                <Link to="/app" className="btn-hero-primary" style={{ height: '38px', fontSize: '13px', padding: '0 18px' }}>
+                  Launch Workspace &amp; Import
+                </Link>
               </div>
             </div>
           </div>
@@ -993,11 +1085,13 @@ export default function LandingPage() {
             Section 6: Frequently Asked Questions (FAQ)
             ==================================================================== */}
         <section id="faq" className="landing-section landing-section-border" aria-labelledby="heading-faq">
+          <span className="crosshair tl" aria-hidden="true" />
+          <span className="crosshair tr" aria-hidden="true" />
           <div className="landing-container">
-            <div style={{ textAlign: 'center', marginBottom: '48px' }}>
-              <div className="section-tag">Clarifications &amp; Details</div>
+            <div className="section-header-block centered">
+              <div className="section-tag">07 / Clarifications</div>
               <h2 id="heading-faq" className="section-heading">
-                Frequently Asked Questions
+                Frequently asked questions.
               </h2>
               <p className="section-lead" style={{ margin: '0 auto' }}>
                 Factual answers regarding architecture, local data storage, capabilities, and data security.
@@ -1005,60 +1099,26 @@ export default function LandingPage() {
             </div>
 
             <div className="faq-grid">
-              <details className="faq-item" open={activeFaq === 0}>
-                <summary className="faq-summary" onClick={(e) => { e.preventDefault(); toggleFaq(0); }}>
-                  <span>What is MANIAC?</span>
-                  <ChevronDown size={18} style={{ transform: activeFaq === 0 ? 'rotate(180deg)' : 'none', transition: 'transform var(--transition-fast)' }} />
-                </summary>
-                <div className="faq-content">
-                  MANIAC is a sovereign, local-first workspace for notes, knowledge management, tasks, databases, and cognitive learning. Its core mission is to turn chaos into a system by unifying modular block editing, relational databases, habit tracking, bidirectional backlinks, and cognitive active recall in a distraction-free client-side environment.
-                </div>
-              </details>
-
-              <details className="faq-item" open={activeFaq === 1}>
-                <summary className="faq-summary" onClick={(e) => { e.preventDefault(); toggleFaq(1); }}>
-                  <span>Where is my data stored?</span>
-                  <ChevronDown size={18} style={{ transform: activeFaq === 1 ? 'rotate(180deg)' : 'none', transition: 'transform var(--transition-fast)' }} />
-                </summary>
-                <div className="faq-content">
-                  All your data is stored locally on your device inside your browser's IndexedDB storage using Dexie.js. Your notes, databases, and trackers are never uploaded to our servers or stored in an external cloud database.
-                </div>
-              </details>
-
-              <details className="faq-item" open={activeFaq === 2}>
-                <summary className="faq-summary" onClick={(e) => { e.preventDefault(); toggleFaq(2); }}>
-                  <span>Does MANIAC work completely offline?</span>
-                  <ChevronDown size={18} style={{ transform: activeFaq === 2 ? 'rotate(180deg)' : 'none', transition: 'transform var(--transition-fast)' }} />
-                </summary>
-                <div className="faq-content">
-                  Yes. Because all storage and logic execute entirely on the client side, MANIAC functions with zero internet connection once loaded. You can write notes, organize databases, and practice active recall in offline environments without latency or synchronization errors.
-                </div>
-              </details>
-
-              <details className="faq-item" open={activeFaq === 3}>
-                <summary className="faq-summary" onClick={(e) => { e.preventDefault(); toggleFaq(3); }}>
-                  <span>Can I import my workspace from Notion?</span>
-                  <ChevronDown size={18} style={{ transform: activeFaq === 3 ? 'rotate(180deg)' : 'none', transition: 'transform var(--transition-fast)' }} />
-                </summary>
-                <div className="faq-content">
-                  Yes. MANIAC includes a native client-side Notion ZIP parser. You can export your Notion workspace as an HTML/Markdown ZIP package and upload it directly into MANIAC. Our engine preserves nested sub-page trees, toggle blocks, list indentations, and text formatting.
-                </div>
-              </details>
-
-              <details className="faq-item" open={activeFaq === 4}>
-                <summary className="faq-summary" onClick={(e) => { e.preventDefault(); toggleFaq(4); }}>
-                  <span>How does the Active Recall system work?</span>
-                  <ChevronDown size={18} style={{ transform: activeFaq === 4 ? 'rotate(180deg)' : 'none', transition: 'transform var(--transition-fast)' }} />
-                </summary>
-                <div className="faq-content">
-                  Any page can be toggled into an Active Recall practice node. MANIAC calculates spaced repetition review intervals based on the forgetting curve. When you review a note in the Workspace Review queue, you grade your recall difficulty, which automatically schedules the optimal future review date.
-                </div>
-              </details>
+              {faqs.map((faq, idx) => (
+                <details key={faq.index} className="faq-item" open={activeFaq === idx}>
+                  <summary className="faq-summary" onClick={(e) => { e.preventDefault(); toggleFaq(idx); }}>
+                    <span className="faq-summary-left">
+                      <span className="faq-index">{faq.index}</span>
+                      <span>{faq.question}</span>
+                    </span>
+                    <ChevronDown size={16} style={{ color: 'var(--color-fg-tertiary)', flexShrink: 0, transform: activeFaq === idx ? 'rotate(180deg)' : 'none', transition: 'transform var(--duration-fast)' }} />
+                  </summary>
+                  <div className="faq-content">{faq.answer}</div>
+                </details>
+              ))}
 
               <details className="faq-item" open={activeFaq === 5}>
                 <summary className="faq-summary" onClick={(e) => { e.preventDefault(); toggleFaq(5); }}>
-                  <span>How does MANIAC integrate into a mindful productivity workflow?</span>
-                  <ChevronDown size={18} style={{ transform: activeFaq === 5 ? 'rotate(180deg)' : 'none', transition: 'transform var(--transition-fast)' }} />
+                  <span className="faq-summary-left">
+                    <span className="faq-index">06</span>
+                    <span>How does MANIAC integrate into a mindful productivity workflow?</span>
+                  </span>
+                  <ChevronDown size={16} style={{ color: 'var(--color-fg-tertiary)', flexShrink: 0, transform: activeFaq === 5 ? 'rotate(180deg)' : 'none', transition: 'transform var(--duration-fast)' }} />
                 </summary>
                 <div className="faq-content">
                   Sustainable deep work requires balancing structured execution with internal mental clarity. While MANIAC serves as your local-first engine for relational databases, markdown documentation, and active recall, we recommend separating daily work tracking from emotional reflection. Many knowledge workers pair MANIAC with <a href="https://getrealign.in/" target="_blank" rel="noopener noreferrer" className="faq-inline-link">ReAlign</a> (an evidence-informed, zero-knowledge emotional wellness and journaling platform) to untangle racing thoughts and build cognitive resilience without compromising on privacy.
@@ -1071,40 +1131,38 @@ export default function LandingPage() {
         {/* ====================================================================
             Ecosystem Network Strip
             ==================================================================== */}
-        <section className="landing-section ecosystem-strip-section" aria-label="Ecosystem Partners">
-          <div className="landing-container">
-            <div className="ecosystem-strip-card">
-              <div className="ecosystem-strip-left">
-                <Layers size={20} className="ecosystem-sparkle" />
-                <div>
-                  <div className="ecosystem-title">Part of a Sovereign Productivity Ecosystem</div>
-                  <div className="ecosystem-desc">Explore complementary tools designed for high-performance cognitive workflows.</div>
-                </div>
+        <section aria-label="Ecosystem Partners">
+          <div className="ecosystem-strip-card">
+            <div className="ecosystem-strip-left">
+              <Layers size={18} className="ecosystem-sparkle" />
+              <div>
+                <div className="ecosystem-title">Part of a Sovereign Productivity Ecosystem</div>
+                <div className="ecosystem-desc">Explore complementary tools designed for high-performance cognitive workflows.</div>
               </div>
-              <div className="ecosystem-links">
-                <a
-                  href="https://getrealign.in/"
-                  target="_blank"
-                  rel="noopener"
-                  className="ecosystem-link-btn"
-                  title="ReAlign — Zero-Knowledge Emotional Wellness & Journaling"
-                >
-                  <span className="ecosystem-badge-pill">Wellness</span>
-                  <span>ReAlign</span>
-                  <ArrowUpRight size={13} className="ecosystem-icon" />
-                </a>
-                <a
-                  href="https://convercell.netlify.app/"
-                  target="_blank"
-                  rel="noopener"
-                  className="ecosystem-link-btn"
-                  title="Convercell — Smart Data Conversion Utility"
-                >
-                  <span className="ecosystem-badge-pill">Utility</span>
-                  <span>Convercell</span>
-                  <ArrowUpRight size={13} className="ecosystem-icon" />
-                </a>
-              </div>
+            </div>
+            <div className="ecosystem-links">
+              <a
+                href="https://getrealign.in/"
+                target="_blank"
+                rel="noopener"
+                className="ecosystem-link-btn"
+                title="ReAlign — Zero-Knowledge Emotional Wellness & Journaling"
+              >
+                <span className="ecosystem-badge-pill">Wellness</span>
+                <span>ReAlign</span>
+                <ArrowUpRight size={13} />
+              </a>
+              <a
+                href="https://convercell.netlify.app/"
+                target="_blank"
+                rel="noopener"
+                className="ecosystem-link-btn"
+                title="Convercell — Smart Data Conversion Utility"
+              >
+                <span className="ecosystem-badge-pill">Utility</span>
+                <span>Convercell</span>
+                <ArrowUpRight size={13} />
+              </a>
             </div>
           </div>
         </section>
@@ -1112,28 +1170,24 @@ export default function LandingPage() {
         {/* ====================================================================
             Section 7: Final Call to Action
             ==================================================================== */}
-        <section className="landing-section landing-section-border" aria-labelledby="heading-start">
-          <div className="landing-container">
-            <div className="landing-cta-card">
-              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '20px' }}>
-                <ManiacLogo size="lg" />
-              </div>
-              <div className="section-tag" style={{ marginBottom: '8px' }}>
-                Turn chaos into a system.
-              </div>
-              <h2 id="heading-start" style={{ fontSize: 'clamp(2rem, 4vw, 2.75rem)', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.03em', marginBottom: '16px' }}>
-                Start Building Your Sovereign Workspace
-              </h2>
-              <p style={{ fontSize: '16px', color: 'var(--text-secondary)', maxWidth: '600px', margin: '0 auto 32px' }}>
-                Instant browser boot. No registration forms, no cloud lock-in, and full local data sovereignty.
-              </p>
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '16px', flexWrap: 'wrap' }}>
-                <Link to="/app" className="btn-hero-primary" style={{ padding: '14px 36px' }}>
-                  Open MANIAC <ArrowRight size={16} />
-                </Link>
-              </div>
-            </div>
+        <section className="landing-cta-card" aria-labelledby="heading-start">
+          <span className="crosshair tl" aria-hidden="true" />
+          <span className="crosshair tr" aria-hidden="true" />
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '20px' }}>
+            <ManiacLogo size="lg" />
           </div>
+          <div className="section-tag" style={{ justifyContent: 'center' }}>
+            Zero Cloud · Zero Account · Instant Boot
+          </div>
+          <h2 id="heading-start" className="landing-cta-heading">
+            Start building your sovereign workspace.
+          </h2>
+          <p className="landing-cta-sub">
+            Instant browser boot. No registration forms, no cloud lock-in, and full local data sovereignty.
+          </p>
+          <Link to="/app" className="btn-hero-primary">
+            Open MANIAC <ArrowRight size={15} />
+          </Link>
         </section>
       </main>
 
@@ -1144,15 +1198,15 @@ export default function LandingPage() {
         <div className="landing-container">
           <div className="landing-footer-grid">
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
                 <ManiacLogo size="xs" />
-                <span style={{ fontWeight: 800, color: 'var(--text-primary)', fontSize: '16px', letterSpacing: '-0.02em' }}>MANIAC</span>
+                <span style={{ fontWeight: 700, color: 'var(--color-fg)', fontSize: '15px', letterSpacing: '-0.025em' }}>MANIAC</span>
               </div>
-              <p style={{ fontSize: '13px', lineHeight: 1.6, color: 'var(--text-tertiary)', maxWidth: '280px', marginBottom: '16px' }}>
+              <p style={{ fontSize: '13px', lineHeight: 1.6, color: 'var(--color-fg-tertiary)', maxWidth: '280px', margin: '0 0 14px' }}>
                 Turn chaos into a system. The sovereign, local-first workspace for knowledge, structured data, and productivity.
               </p>
-              <div style={{ fontSize: '12px', color: 'var(--success)' }}>
-                ● Local IndexedDB Storage
+              <div style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--color-fg-secondary)' }}>
+                ● LOCAL INDEXEDDB STORAGE
               </div>
             </div>
 
@@ -1184,25 +1238,13 @@ export default function LandingPage() {
               <div className="footer-col-title">Ecosystem</div>
               <ul className="footer-links-list">
                 <li>
-                  <a
-                    href="https://getrealign.in/"
-                    target="_blank"
-                    rel="noopener"
-                    className="footer-link"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                  >
+                  <a href="https://getrealign.in/" target="_blank" rel="noopener" className="footer-link" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                     <span>ReAlign</span>
                     <ArrowUpRight size={12} style={{ opacity: 0.7 }} />
                   </a>
                 </li>
                 <li>
-                  <a
-                    href="https://convercell.netlify.app/"
-                    target="_blank"
-                    rel="noopener"
-                    className="footer-link"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                  >
+                  <a href="https://convercell.netlify.app/" target="_blank" rel="noopener" className="footer-link" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                     <span>Convercell</span>
                     <ArrowUpRight size={12} style={{ opacity: 0.7 }} />
                   </a>
@@ -1222,9 +1264,7 @@ export default function LandingPage() {
           </div>
 
           <div className="footer-bottom">
-            <div>
-              © {new Date().getFullYear()} MANIAC. All data stored strictly on your device.
-            </div>
+            <div>© {new Date().getFullYear()} MANIAC. All data stored strictly on your device.</div>
             <div style={{ display: 'flex', gap: '20px' }}>
               <Link to="/app" className="footer-link">Open App</Link>
               <button type="button" onClick={scrollToTop} className="footer-link-btn">Back to Top ↑</button>

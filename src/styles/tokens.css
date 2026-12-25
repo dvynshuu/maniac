@@ -14,10 +14,10 @@
   --surface-active: #111111;
   --surface-hover: #141414;
   --surface-popover: #090909;
-  --surface-overlay: rgba(0, 0, 0, 0.72);
+  --surface-overlay: rgba(0, 0, 0, 0.78);
 
   /* ---- Core Semantic Border Tokens (Mandatory) ---- */
-  --border-hairline: #1a1a1a;
+  --border-hairline: #1c1c1c;
   --border-default: #262626;
   --border-strong: #3f3f46;
   --border-focus: #a1a1aa;
@@ -203,27 +203,27 @@
   --block-shadow-popover: var(--shadow-popover);
   --block-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.2);
 
-  /* Content-owned Semantic Tints (User content only; UI chrome remains monochrome) */
+  /* Neutralized Semantic Tints (Strict Monochrome Dark) */
   --block-color-default: inherit;
-  --block-color-gray: rgba(155, 154, 151, 1);
-  --block-color-brown: rgba(186, 133, 111, 1);
-  --block-color-orange: rgba(199, 125, 72, 1);
-  --block-color-yellow: rgba(202, 152, 73, 1);
-  --block-color-green: rgba(82, 158, 114, 1);
-  --block-color-blue: rgba(94, 135, 201, 1);
-  --block-color-purple: rgba(144, 101, 176, 1);
-  --block-color-pink: rgba(193, 76, 138, 1);
-  --block-color-red: rgba(212, 76, 71, 1);
+  --block-color-gray: var(--text-secondary);
+  --block-color-brown: var(--text-secondary);
+  --block-color-orange: var(--text-secondary);
+  --block-color-yellow: var(--text-secondary);
+  --block-color-green: var(--text-secondary);
+  --block-color-blue: var(--text-secondary);
+  --block-color-purple: var(--text-secondary);
+  --block-color-pink: var(--text-secondary);
+  --block-color-red: var(--text-secondary);
 
-  --block-bg-tint-gray: rgba(155, 154, 151, 0.12);
-  --block-bg-tint-brown: rgba(186, 133, 111, 0.12);
-  --block-bg-tint-orange: rgba(199, 125, 72, 0.12);
-  --block-bg-tint-yellow: rgba(202, 152, 73, 0.12);
-  --block-bg-tint-green: rgba(82, 158, 114, 0.12);
-  --block-bg-tint-blue: rgba(94, 135, 201, 0.12);
-  --block-bg-tint-purple: rgba(144, 101, 176, 0.12);
-  --block-bg-tint-pink: rgba(193, 76, 138, 0.12);
-  --block-bg-tint-red: rgba(212, 76, 71, 0.12);
+  --block-bg-tint-gray: var(--surface-elevated);
+  --block-bg-tint-brown: var(--surface-elevated);
+  --block-bg-tint-orange: var(--surface-elevated);
+  --block-bg-tint-yellow: var(--surface-elevated);
+  --block-bg-tint-green: var(--surface-elevated);
+  --block-bg-tint-blue: var(--surface-elevated);
+  --block-bg-tint-purple: var(--surface-elevated);
+  --block-bg-tint-pink: var(--surface-elevated);
+  --block-bg-tint-red: var(--surface-elevated);
 }
 
 /* ==========================================================================
@@ -312,23 +312,23 @@
   --block-shadow-popover: 0 1px 3px rgba(0, 0, 0, 0.1), 0 8px 24px rgba(0, 0, 0, 0.12);
   --block-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
 
-  --block-color-gray: #787774;
-  --block-color-brown: #9f6b53;
-  --block-color-orange: #d9730d;
-  --block-color-yellow: #cb912f;
-  --block-color-green: #448361;
-  --block-color-blue: #337ea9;
-  --block-color-purple: #9065b0;
-  --block-color-pink: #c14c8a;
-  --block-color-red: #d44c47;
+  --block-color-gray: var(--text-secondary);
+  --block-color-brown: var(--text-secondary);
+  --block-color-orange: var(--text-secondary);
+  --block-color-yellow: var(--text-secondary);
+  --block-color-green: var(--text-secondary);
+  --block-color-blue: var(--text-secondary);
+  --block-color-purple: var(--text-secondary);
+  --block-color-pink: var(--text-secondary);
+  --block-color-red: var(--text-secondary);
 
-  --block-bg-tint-gray: rgba(227, 226, 224, 0.5);
-  --block-bg-tint-brown: rgba(238, 224, 218, 0.5);
-  --block-bg-tint-orange: rgba(250, 235, 221, 0.5);
-  --block-bg-tint-yellow: rgba(253, 245, 213, 0.5);
-  --block-bg-tint-green: rgba(219, 237, 219, 0.5);
-  --block-bg-tint-blue: rgba(211, 229, 239, 0.5);
-  --block-bg-tint-purple: rgba(232, 222, 238, 0.5);
-  --block-bg-tint-pink: rgba(244, 223, 235, 0.5);
-  --block-bg-tint-red: rgba(251, 228, 228, 0.5);
+  --block-bg-tint-gray: var(--surface-elevated);
+  --block-bg-tint-brown: var(--surface-elevated);
+  --block-bg-tint-orange: var(--surface-elevated);
+  --block-bg-tint-yellow: var(--surface-elevated);
+  --block-bg-tint-green: var(--surface-elevated);
+  --block-bg-tint-blue: var(--surface-elevated);
+  --block-bg-tint-purple: var(--surface-elevated);
+  --block-bg-tint-pink: var(--surface-elevated);
+  --block-bg-tint-red: var(--surface-elevated);
 }

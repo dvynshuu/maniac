@@ -171,8 +171,8 @@
 }
 
 .block-embed-dropdown-item.danger:hover {
-  background: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
+  background: var(--color-surface-4);
+  color: var(--color-fg);
 }
 
 /* Customizer Drawer */
@@ -664,7 +664,7 @@
 }
 
 .widget-progress-goal-delete:hover {
-  color: #ef4444;
+  color: var(--color-fg);
 }
 
 .widget-progress-add-goal-input {

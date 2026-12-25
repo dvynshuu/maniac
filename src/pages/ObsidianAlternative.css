@@ -22,10 +22,11 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background-image: 
-    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
-  background-size: 40px 40px;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+  background-size: 28px 28px;
+  height: 640px;
+  mask-image: radial-gradient(ellipse 75% 70% at 50% 15%, #000 10%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 15%, #000 10%, transparent 75%);
   pointer-events: none;
   z-index: 0;
 }
@@ -63,7 +64,7 @@
 }
 
 .obs-brand-title {
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.02em;
   font-size: 16px;
 }
@@ -92,7 +93,7 @@
   gap: 8px;
   background: var(--text-primary);
   border: 1px solid var(--text-primary);
-  color: #000000;
+  color: var(--color-primary-fg);
   padding: 8px 16px;
   border-radius: var(--radius-md, 6px);
   font-size: 13px;
@@ -103,8 +104,8 @@
 }
 
 .btn-obs-primary:hover {
-  background: #e4e4e7;
-  border-color: #e4e4e7;
+  background: var(--color-primary-bg-hover);
+  border-color: var(--color-primary-bg-hover);
 }
 
 .btn-obs-primary:active {
@@ -117,7 +118,7 @@
   gap: 10px;
   background: var(--text-primary);
   border: 1px solid var(--text-primary);
-  color: #000000;
+  color: var(--color-primary-fg);
   padding: 12px 26px;
   border-radius: var(--radius-md, 6px);
   font-size: 14.5px;
@@ -128,8 +129,8 @@
 }
 
 .btn-obs-primary-large:hover {
-  background: #e4e4e7;
-  border-color: #e4e4e7;
+  background: var(--color-primary-bg-hover);
+  border-color: var(--color-primary-bg-hover);
 }
 
 .btn-obs-primary-large:active {
@@ -223,7 +224,7 @@
 
 .obs-title {
   font-size: clamp(30px, 4.8vw, 48px);
-  font-weight: 900;
+  font-weight: 600;
   letter-spacing: -0.035em;
   line-height: 1.15;
   margin-bottom: 20px;
@@ -276,7 +277,7 @@
 
 .obs-metric-val {
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 600;
   color: var(--text-primary);
   font-family: var(--font-mono, monospace);
   font-variant-numeric: tabular-nums;
@@ -310,7 +311,7 @@
 
 .obs-section-title {
   font-size: clamp(24px, 3.2vw, 32px);
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.03em;
   margin-bottom: 12px;
   color: var(--text-primary);
@@ -456,7 +457,7 @@
 
 .obs-cta-title {
   font-size: clamp(22px, 3.5vw, 32px);
-  font-weight: 800;
+  font-weight: 600;
   margin: 18px 0 14px;
   letter-spacing: -0.03em;
   color: var(--text-primary);
@@ -498,7 +499,7 @@
 }
 
 .obs-footer-brand-title {
-  font-weight: 800;
+  font-weight: 600;
   font-size: 15px;
   margin-left: 8px;
   color: var(--text-primary);

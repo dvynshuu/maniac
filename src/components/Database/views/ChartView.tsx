@@ -21,14 +21,14 @@ type ChartType = 'bar' | 'line' | 'donut';
 type AggregationType = 'count' | 'sum' | 'avg' | 'min' | 'max';
 
 const CHART_PALETTE = [
-  '#6366f1', // Indigo
-  '#38bdf8', // Sky
-  '#34d399', // Emerald
-  '#fbbf24', // Amber
-  '#f43f5e', // Rose
-  '#a855f7', // Purple
-  '#ec4899', // Pink
-  '#14b8a6', // Teal
+  'var(--color-fg)',
+  'var(--color-fg-secondary)',
+  'var(--color-fg-tertiary)',
+  'var(--color-border-strong)',
+  'var(--color-fg-muted)',
+  'var(--color-border)',
+  '#d4d4d8',
+  '#52525b',
 ];
 
 export default function ChartView({ schema, rows, blockId, onOpenRow }: ChartViewProps) {
@@ -382,8 +382,8 @@ export default function ChartView({ schema, rows, blockId, onOpenRow }: ChartVie
                   <>
                     {points.length > 1 && (
                       <>
-                        <polygon points={areaPoints} fill="rgba(99, 102, 241, 0.12)" />
-                        <polyline points={polyPoints} fill="none" stroke="#6366f1" strokeWidth="2.5" />
+                        <polygon points={areaPoints} fill="var(--color-selection)" />
+                        <polyline points={polyPoints} fill="none" stroke="var(--color-fg)" strokeWidth="1.75" />
                       </>
                     )}
                     {points.map((p, idx) => (
@@ -392,8 +392,8 @@ export default function ChartView({ schema, rows, blockId, onOpenRow }: ChartVie
                           cx={p.x}
                           cy={p.y}
                           r={hoveredIndex === idx ? 6 : 4}
-                          fill="#6366f1"
-                          stroke="var(--color-surface-1, #000)"
+                          fill="var(--color-fg)"
+                          stroke="var(--color-bg)"
                           strokeWidth="2"
                         />
                         <text

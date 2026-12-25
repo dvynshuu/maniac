@@ -2546,7 +2546,7 @@ a:hover {
   tab-size: 2;
   pointer-events: none;
   background: transparent;
-  color: #e2e8f0;
+  color: var(--color-fg);
 }
 
 .code-textarea-overlay {
@@ -3239,9 +3239,9 @@ a:hover {
 }
 
 .block-file-btn.danger:hover {
-  color: #f87171;
-  border-color: rgba(239, 68, 68, 0.4);
-  background: rgba(239, 68, 68, 0.1);
+  color: var(--color-fg);
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-4);
 }
 
 /* Dropzones & Empty States */
@@ -3508,8 +3508,8 @@ a:hover {
 }
 
 .block-audio-icon-btn.danger:hover {
-  color: #f87171;
-  background: rgba(239, 68, 68, 0.1);
+  color: var(--color-fg);
+  background: var(--color-surface-4);
 }
 
 /* Video Block */
@@ -3573,9 +3573,9 @@ a:hover {
   font-weight: 700;
   padding: 1px 5px;
   border-radius: 3px;
-  background: rgba(239, 68, 68, 0.2);
-  color: #f87171;
-  border: 1px solid rgba(239, 68, 68, 0.3);
+  background: var(--color-surface-4);
+  color: var(--color-fg);
+  border: 1px solid var(--color-border-strong);
 }
 
 .block-pdf-name {
@@ -3614,8 +3614,8 @@ a:hover {
 }
 
 .block-pdf-tool-btn.danger:hover {
-  color: #f87171;
-  background: rgba(239, 68, 68, 0.1);
+  color: var(--color-fg);
+  background: var(--color-surface-4);
 }
 
 .block-pdf-viewer-frame {
@@ -3679,7 +3679,8 @@ a:hover {
 }
 
 .block-action-btn.done {
-  border-color: rgba(34, 197, 94, 0.4);
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-4);
 }
 
 .block-action-icon {
@@ -3854,7 +3855,7 @@ a:hover {
 
 .item-del:hover,
 .row-del-btn:hover {
-  color: #f87171;
+  color: var(--color-fg);
 }
 
 .add-block-pills,
@@ -3949,10 +3950,10 @@ a:hover {
   font-family: var(--font-mono, monospace);
   font-size: 0.625rem;
   font-weight: 700;
-  color: #38bdf8;
+  color: var(--color-fg);
   padding: 2px 6px;
-  background: rgba(56, 189, 248, 0.1);
-  border: 1px solid rgba(56, 189, 248, 0.25);
+  background: var(--color-surface-3);
+  border: 1px solid var(--color-border);
   border-radius: 3px;
 }
 
@@ -4094,10 +4095,10 @@ a:hover {
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.3);
+  background: var(--color-surface-3);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm, 4px);
-  color: #f87171;
+  color: var(--color-fg);
   font-size: var(--text-xs, 0.75rem);
   font-family: var(--font-mono, monospace);
 }
@@ -4214,9 +4215,9 @@ a:hover {
 }
 
 .block-template-trigger-btn.inserted {
-  border-color: rgba(34, 197, 94, 0.5);
+  border-color: var(--color-border-strong);
   border-style: solid;
-  color: #4ade80;
+  color: var(--color-fg);
 }
 
 .block-template-count {
@@ -4282,8 +4283,8 @@ a:hover {
   align-items: center;
   justify-content: space-between;
   padding: 6px 12px;
-  background: rgba(99, 102, 241, 0.08);
-  border: 1px solid rgba(99, 102, 241, 0.25);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md, 6px);
   margin-bottom: 8px;
 }
@@ -4299,7 +4300,7 @@ a:hover {
   font-size: 0.625rem;
   font-weight: 700;
   letter-spacing: 0.05em;
-  color: #818cf8;
+  color: var(--color-fg-secondary);
 }
 
 .db-linked-source-name {
@@ -4311,9 +4312,9 @@ a:hover {
 .db-linked-switch-btn {
   font-size: var(--text-2xs, 0.6875rem);
   font-weight: 500;
-  color: #a5b4fc;
+  color: var(--color-fg-secondary);
   background: transparent;
-  border: 1px solid rgba(99, 102, 241, 0.3);
+  border: 1px solid var(--color-border);
   border-radius: 3px;
   padding: 3px 8px;
   cursor: pointer;
@@ -4321,8 +4322,9 @@ a:hover {
 }
 
 .db-linked-switch-btn:hover {
-  background: rgba(99, 102, 241, 0.2);
-  color: #ffffff;
+  background: var(--color-surface-3);
+  border-color: var(--color-border-strong);
+  color: var(--color-fg);
 }
 
 .db-linked-picker-card {
@@ -8005,18 +8007,12 @@ button {
 }
 
 @keyframes checkmark-ping {
-  0% {
-    transform: scale(1);
-    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.25);
+  0%, 100% {
+    opacity: 1;
   }
 
   50% {
-    transform: scale(1.2);
-  }
-
-  100% {
-    transform: scale(1);
-    box-shadow: 0 0 0 10px rgba(255, 255, 255, 0);
+    opacity: 0.45;
   }
 }
 

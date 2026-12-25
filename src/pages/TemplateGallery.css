@@ -19,10 +19,11 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background-image: 
-    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
-  background-size: 40px 40px;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+  background-size: 28px 28px;
+  height: 640px;
+  mask-image: radial-gradient(ellipse 75% 70% at 50% 15%, #000 10%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 15%, #000 10%, transparent 75%);
   pointer-events: none;
   z-index: 0;
 }
@@ -60,7 +61,7 @@
 }
 
 .tpl-brand-title {
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.02em;
   font-size: 16px;
 }
@@ -89,7 +90,7 @@
   gap: 8px;
   background: var(--text-primary);
   border: 1px solid var(--text-primary);
-  color: #000000;
+  color: var(--color-primary-fg);
   font-size: 13px;
   font-weight: 700;
   padding: 8px 16px;
@@ -100,8 +101,8 @@
 }
 
 .btn-tpl-primary:hover {
-  background: #e4e4e7;
-  border-color: #e4e4e7;
+  background: var(--color-primary-bg-hover);
+  border-color: var(--color-primary-bg-hover);
 }
 
 .btn-tpl-primary:active {
@@ -174,7 +175,7 @@
 
 .tpl-hero-title {
   font-size: clamp(30px, 4.8vw, 46px);
-  font-weight: 900;
+  font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.035em;
   color: var(--text-primary);
@@ -225,7 +226,7 @@
 .tpl-cat-pill.active {
   background: var(--text-primary);
   border-color: var(--text-primary);
-  color: #000000;
+  color: var(--color-primary-fg);
   font-weight: 700;
 }
 
@@ -420,7 +421,7 @@
 
 .pitch-text h2 {
   font-size: 22px;
-  font-weight: 800;
+  font-weight: 600;
   margin: 0 0 10px 0;
   letter-spacing: -0.02em;
   color: var(--text-primary);
@@ -440,7 +441,7 @@
   gap: 8px;
   background: var(--text-primary);
   border: 1px solid var(--text-primary);
-  color: #000000;
+  color: var(--color-primary-fg);
   font-size: 13.5px;
   font-weight: 700;
   padding: 10px 22px;
@@ -451,8 +452,8 @@
 }
 
 .btn-tpl-primary-lg:hover {
-  background: #e4e4e7;
-  border-color: #e4e4e7;
+  background: var(--color-primary-bg-hover);
+  border-color: var(--color-primary-bg-hover);
 }
 
 /* Footer */
@@ -475,7 +476,7 @@
 }
 
 .tpl-footer-brand-title {
-  font-weight: 800;
+  font-weight: 600;
   font-size: 15px;
   color: var(--text-primary);
   margin-left: 8px;

@@ -25,11 +25,11 @@ const ICON_MAP: Record<string, React.ReactNode> = {
 
 const COLOR_CLASSES: Record<string, { bg: string; text: string; border: string }> = {
   default: { bg: 'var(--color-surface-3)', text: 'var(--color-fg)', border: 'var(--color-border)' },
-  blue: { bg: 'rgba(59, 130, 246, 0.15)', text: '#60a5fa', border: 'rgba(59, 130, 246, 0.3)' },
-  purple: { bg: 'rgba(168, 85, 247, 0.15)', text: '#c084fc', border: 'rgba(168, 85, 247, 0.3)' },
-  green: { bg: 'rgba(34, 197, 94, 0.15)', text: '#4ade80', border: 'rgba(34, 197, 94, 0.3)' },
-  amber: { bg: 'rgba(245, 158, 11, 0.15)', text: '#fbbf24', border: 'rgba(245, 158, 11, 0.3)' },
-  rose: { bg: 'rgba(244, 63, 94, 0.15)', text: '#fb7185', border: 'rgba(244, 63, 94, 0.3)' },
+  blue: { bg: 'var(--color-surface-4)', text: 'var(--color-fg)', border: 'var(--color-border-strong)' },
+  purple: { bg: 'var(--color-surface-2)', text: 'var(--color-fg)', border: 'var(--color-border)' },
+  green: { bg: 'var(--color-primary-bg)', text: 'var(--color-primary-fg)', border: 'var(--color-primary-bg)' },
+  amber: { bg: 'var(--color-surface-3)', text: 'var(--color-fg-secondary)', border: 'var(--color-border-strong)' },
+  rose: { bg: 'transparent', text: 'var(--color-fg)', border: 'var(--color-border-strong)' },
 };
 
 export default function ButtonBlock({ block }: { block: any }) {

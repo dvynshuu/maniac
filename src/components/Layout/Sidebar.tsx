@@ -291,18 +291,21 @@ function Sidebar() {
   return (
     <>
       <aside className={`sidebar ${sidebarOpen ? '' : 'collapsed'}`}>
-        <div className="sidebar-header" style={{ padding: '24px 16px 16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', width: '100%' }}>
-            <ManiacLogo size="md" animate={true} />
+        <div className="sidebar-header" style={{ padding: '18px 16px 14px', borderBottom: '1px solid var(--color-border-subtle)', marginBottom: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%' }}>
+            <ManiacLogo size="sm" animate={true} />
             <div style={{ flex: 1, overflow: 'hidden' }}>
-              <div style={{ fontWeight: 800, color: 'var(--text-primary)', fontSize: '15px', letterSpacing: '-0.03em' }}>MANIAC</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '9px', color: 'var(--text-tertiary)', letterSpacing: '0.05em' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontWeight: 600, color: 'var(--color-fg)', fontSize: '14px', letterSpacing: '-0.025em' }}>MANIAC</span>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: '9px', fontWeight: 500, letterSpacing: '0.06em', color: 'var(--color-fg-tertiary)', border: '1px solid var(--color-border-subtle)', padding: '1px 4px', borderRadius: 'var(--radius-xs)' }}>LOCAL</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '10px', fontFamily: 'var(--font-mono)', color: 'var(--color-fg-tertiary)', letterSpacing: '0.02em', marginTop: '2px' }}>
                 <span className="sync-beacon-dot" />
-                <span>LOCAL-FIRST SYNC ACTIVE</span>
+                <span>IndexedDB ready</span>
               </div>
             </div>
-            <button className="sidebar-toggle" onClick={toggleSidebar}>
-              <PanelLeftClose size={16} />
+            <button className="sidebar-toggle" onClick={toggleSidebar} aria-label="Collapse sidebar">
+              <PanelLeftClose size={15} />
             </button>
           </div>
         </div>
