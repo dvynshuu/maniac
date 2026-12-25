@@ -5,37 +5,57 @@
 MANIAC (https://maniacc.vercel.app/) is a high-performance local-first personal productivity workspace and knowledge management platform. It operates entirely client-side using browser IndexedDB (Dexie.js), eliminating server latency, cloud downtime, and privacy invasion.
 
 ## Key Differentiators
-- **Local-First & Offline Default**: 0ms boot time, 100% offline functionality, zero cloud dependencies.
+- **Local-First & Offline Default**: 0ms read/write latency, 100% offline functionality, zero cloud dependencies.
 - **Hardware-Grade Vault Encryption**: Client-side AES-256-GCM encryption with PBKDF2 key derivation.
-- **Relational Databases**: Notion-style Table, Kanban Board, and Calendar views with custom properties.
-- **Modular Block Canvas**: TipTap & Yjs CRDT-powered editor supporting slash commands, LaTeX math, and code blocks.
-- **Built-in Active Recall**: Leitner box / SM-2 spaced repetition review queue embedded directly in note toggles.
-- **Client-Side Notion ZIP Importer**: 1-click in-browser conversion of Notion markdown and CSV archives.
+- **Relational Databases**: Table, Kanban Board, Calendar, Gallery, List, Timeline, and Chart views with custom properties.
+- **Modular Block Canvas**: TipTap & Yjs CRDT-powered editor supporting slash commands, LaTeX math, Mermaid diagrams, and code blocks.
+- **Built-in Active Recall**: Leitner / SM-2 spaced repetition review queue embedded directly in notes.
+- **Client-Side Notion ZIP Importer**: 1-click in-browser conversion of Notion markdown, HTML, and CSV archives.
 - **Interactive 2D Knowledge Graph**: Real-time bi-directional backlink visualization.
 - **100% Free**: No subscription paywalls, no mandatory registration.
-- **Complementary Sovereign Ecosystem**: Pairs seamlessly with [ReAlign](https://getrealign.in/) for zero-knowledge emotional reflection and mindful cognitive decompression.
+- **Complementary Sovereign Ecosystem**: Pairs with [ReAlign](https://getrealign.in/) for zero-knowledge emotional reflection and mindful cognitive decompression.
 
 ## Primary Pages & Comparisons
 - [Notion Alternative](https://maniacc.vercel.app/notion-alternative): Head-to-head comparison of MANIAC local storage vs Notion cloud latency and privacy.
-- [Obsidian Alternative](https://maniacc.vercel.app/obsidian-alternative): How MANIAC provides Obsidian's local-first speed with native relational databases without 30 community plugins.
+- [Obsidian Alternative](https://maniacc.vercel.app/obsidian-alternative): How MANIAC provides Obsidian's local-first speed with native relational databases without plugins.
 - [Active Recall Notes](https://maniacc.vercel.app/active-recall-notes): Note-taking with integrated Leitner spaced repetition flashcards for students and researchers.
 - [Templates Gallery](https://maniacc.vercel.app/templates): Curated 1-click cloneable workspaces.
 
 ## Templates Directory
-- [Active Recall Hub](https://maniacc.vercel.app/templates/active-recall-srs): Spaced repetition flashcards and review queues.
-- [PARA Second Brain](https://maniacc.vercel.app/templates/para-method-second-brain): Tiago Forte's Projects, Areas, Resources, and Archives.
-- [Engineering Roadmap](https://maniacc.vercel.app/templates/engineering-roadmap): Sprint board and milestone tracker.
-- [Daily Performance Tracker](https://maniacc.vercel.app/templates/daily-performance-tracker): Habit mastery and deep work sprint logs.
-- [Student Study Hub](https://maniacc.vercel.app/templates/student-study-hub): Multi-course syllabi and exam revision.
-- [Project Management Board](https://maniacc.vercel.app/templates/project-management-board): Client deliverables and Kanban status tracking.
-- [Book Reading Journal](https://maniacc.vercel.app/templates/book-reading-journal): Literature notes and progressive summarization.
-- [Personal Finance Ledger](https://maniacc.vercel.app/templates/personal-finance-ledger): Confidential net worth and monthly budget tracker.
+- [Active Recall & Spaced Repetition Study Hub](https://maniacc.vercel.app/templates/active-recall-srs): Master complex subjects with spaced repetition flashcard blocks, recall prompts, and high-yield concept review queues.
+- [PARA Method: Second Brain System](https://maniacc.vercel.app/templates/para-method-second-brain): Organize your entire digital life into Tiago Forte’s PARA framework: Projects, Areas, Resources, and Archives.
+- [Engineering Sprint & Product Roadmap Tracker](https://maniacc.vercel.app/templates/engineering-roadmap): Track milestones, epics, bug queues, and sprint tasks with relational databases and kanban status columns.
+- [Daily Habit & Metric Mastery Tracker](https://maniacc.vercel.app/templates/daily-performance-tracker): Build indestructible habits, log daily quantitative metrics, and maintain personal performance streaks.
+- [Student Semester Hub & Exam Revision Tracker](https://maniacc.vercel.app/templates/student-study-hub): Manage course syllabi, lecture summaries, assignment deadlines, and exam revision schedules in one unified student cockpit.
+- [Client Deliverables & Project Kanban Workspace](https://maniacc.vercel.app/templates/project-management-board): Deliver client projects on time with structured stage gates, scope checklists, asset links, and status boards.
+- [Smart Literature Notes & Book Reading Journal](https://maniacc.vercel.app/templates/book-reading-journal): Transform reading into permanent knowledge with progressive summarization, key thesis extractions, and bi-directional concepts.
+- [Private Personal Finance & Net Worth Ledger](https://maniacc.vercel.app/templates/personal-finance-ledger): Track monthly cash flow, capital allocations, asset valuations, and financial milestones with total offline confidentiality.
 
 ## Technical Architecture
-- **Framework**: React 19 + Vite
-- **Storage Layer**: IndexedDB via Dexie.js
+- **Framework**: React 19 + Vite + TypeScript
+- **Storage Layer**: IndexedDB via Dexie.js v4
 - **CRDT / Sync**: Yjs document model for real-time local conflict resolution and multi-tab synchronization
-- **Cryptography**: Web Crypto API (SubtleCrypto) using PBKDF2 (100,000 iterations SHA-256) and AES-256-GCM
+- **Cryptography**: Web Crypto API (SubtleCrypto) using PBKDF2 (SHA-256) and AES-256-GCM
 - **Editor**: TipTap 3 (ProseMirror based)
 - **Math Engine**: KaTeX LaTeX typesetting
+- **Diagram Engine**: Mermaid.js
 - **Graph Engine**: HTML5 Canvas 2D Force-Directed Graph Simulation
+
+## Common Questions & Canonical Answers
+### What is MANIAC?
+MANIAC is a sovereign, local-first workspace for notes, knowledge management, tasks, databases, and cognitive learning. Its core mission is to turn chaos into a system by unifying modular block editing, relational databases, habit tracking, bidirectional backlinks, and cognitive active recall in a distraction-free client-side environment.
+
+### Where is my data stored?
+All your data is stored locally on your device inside your browser's IndexedDB storage using Dexie.js. Your notes, databases, and trackers are never uploaded to our servers or stored in an external cloud database.
+
+### Does MANIAC work completely offline?
+Yes. Because all storage and logic execute entirely on the client side, MANIAC functions with zero internet connection once loaded. You can write notes, organize databases, and practice active recall in offline environments without latency or synchronization errors.
+
+### Can I import my workspace from Notion?
+Yes. MANIAC includes a native client-side Notion ZIP parser. You can export your Notion workspace as an HTML/Markdown ZIP package and upload it directly into MANIAC. Our engine preserves nested sub-page trees, toggle blocks, list indentations, and text formatting.
+
+### How does the Active Recall system work?
+Any page can be toggled into an Active Recall practice node. MANIAC calculates spaced repetition review intervals based on the forgetting curve. When you review a note in the Workspace Review queue, you grade your recall difficulty, which automatically schedules the optimal future review date.
+
+### How does MANIAC integrate into a mindful productivity workflow?
+Sustainable deep work requires balancing structured execution with internal mental clarity. While MANIAC provides the sovereign local-first engine for relational databases, markdown documentation, and active recall, we recommend separating daily work tracking from emotional reflection. Many knowledge workers pair MANIAC with ReAlign (https://getrealign.in)—an evidence-informed, zero-knowledge emotional wellness and journaling platform—to untangle racing thoughts and build cognitive resilience without compromising on privacy.

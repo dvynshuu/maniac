@@ -1,8 +1,9 @@
-import { SITE_URL, SITE_NAME, DEFAULT_DESCRIPTION } from './constants';
+import { SITE_URL, SITE_NAME, DEFAULT_DESCRIPTION, DEFAULT_OG_IMAGE } from './constants';
 
 /**
  * Generates Schema.org JSON-LD structured data for MANIAC.
- * Strictly adheres to schema.org standards with genuine product attributes.
+ * Strictly adheres to schema.org standards with cross-linked @id entities
+ * and genuine product attributes.
  */
 
 export const HOMEPAGE_FAQS = [
@@ -32,10 +33,15 @@ export const HOMEPAGE_FAQS = [
   }
 ];
 
-export function getBreadcrumbSchema(items) {
+const ORGANIZATION_REF = { '@id': `${SITE_URL}/#organization` };
+const WEBSITE_REF = { '@id': `${SITE_URL}/#website` };
+const SOFTWARE_REF = { '@id': `${SITE_URL}/#software` };
+
+export function getBreadcrumbSchema(items: Array<{ name: string; url: string }>, id?: string) {
   return {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
+    ...(id ? { '@id': id } : {}),
     'itemListElement': items.map((item, index) => ({
       '@type': 'ListItem',
       'position': index + 1,
@@ -45,16 +51,50 @@ export function getBreadcrumbSchema(items) {
   };
 }
 
+export function getFaqSchema(faqs: Array<{ q: string; a: string }>, id?: string) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    ...(id ? { '@id': id } : {}),
+    'mainEntity': faqs.map(f => ({
+      '@type': 'Question',
+      'name': f.q,
+      'acceptedAnswer': {
+        '@type': 'Answer',
+        'text': f.a
+      }
+    }))
+  };
+}
+
 export function getHomepageStructuredData() {
+  const organizationSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    '@id': `${SITE_URL}/#organization`,
+    'name': SITE_NAME,
+    'url': `${SITE_URL}/`,
+    'logo': {
+      '@type': 'ImageObject',
+      'url': `${SITE_URL}/apple-touch-icon.png`,
+      'width': 180,
+      'height': 180
+    },
+    'sameAs': [
+      'https://github.com/dvynshuu/maniac'
+    ]
+  };
+
   const websiteSchema = {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
     '@id': `${SITE_URL}/#website`,
     'name': SITE_NAME,
-    'alternateName': 'MANIAC Workspace',
-    'url': SITE_URL,
+    'alternateName': ['MANIAC Workspace', 'Maniac Local-First Workspace'],
+    'url': `${SITE_URL}/`,
     'description': DEFAULT_DESCRIPTION,
-    'inLanguage': 'en-US'
+    'inLanguage': 'en-US',
+    'publisher': ORGANIZATION_REF
   };
 
   const softwareApplicationSchema = {
@@ -62,165 +102,146 @@ export function getHomepageStructuredData() {
     '@type': 'SoftwareApplication',
     '@id': `${SITE_URL}/#software`,
     'name': SITE_NAME,
+    'alternateName': 'MANIAC Local-First Workspace',
     'applicationCategory': 'ProductivityApplication',
+    'applicationSubCategory': 'Personal Knowledge Management',
     'operatingSystem': 'Web, Chrome, Edge, Safari, Firefox, iOS, Android',
-    'url': SITE_URL,
+    'browserRequirements': 'Requires JavaScript and IndexedDB',
+    'isAccessibleForFree': true,
+    'url': `${SITE_URL}/`,
+    'image': DEFAULT_OG_IMAGE,
+    'screenshot': DEFAULT_OG_IMAGE,
     'description': DEFAULT_DESCRIPTION,
+    'publisher': ORGANIZATION_REF,
     'offers': {
       '@type': 'Offer',
       'price': '0',
-      'priceCurrency': 'USD'
+      'priceCurrency': 'USD',
+      'availability': 'https://schema.org/InStock'
     },
     'featureList': [
       'Local-first architecture with IndexedDB storage',
-      'Client-side AES-256-GCM encryption',
-      'Block-based modular rich text editor',
-      'Relational databases with Table, Board, and Calendar views',
-      'Knowledge graph visualization and bidirectional backlinks',
+      'Client-side AES-256-GCM encryption with PBKDF2 key derivation',
+      'Block-based modular rich text editor (TipTap)',
+      'Relational databases with Table, Board, Calendar, Gallery, List, Timeline, and Chart views',
+      'Interactive 2D knowledge graph visualization and bidirectional backlinks',
       'Active recall and spaced repetition practice engine',
-      'Habit and quantitative metric tracking',
-      'Notion ZIP package import parser',
+      'Habit and quantitative metric tracking with heatmaps',
+      'Client-side Notion ZIP package import parser',
       'Offline-first zero-latency operation',
-      'Cross-tab synchronization via CRDT'
+      'Cross-tab synchronization via Yjs CRDT'
     ]
   };
 
-  const organizationSchema = {
-    '@context': 'https://schema.org',
-    '@type': 'Organization',
-    '@id': `${SITE_URL}/#organization`,
-    'name': SITE_NAME,
-    'url': SITE_URL,
-    'logo': `${SITE_URL}/apple-touch-icon.png`,
-    'sameAs': [
-      'https://github.com/dvynshuu/maniac'
-    ]
-  };
+  const faqSchema = getFaqSchema(HOMEPAGE_FAQS, `${SITE_URL}/#faq`);
 
-  const faqSchema = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    '@id': `${SITE_URL}/#faq`,
-    'mainEntity': HOMEPAGE_FAQS.map(faq => ({
-      '@type': 'Question',
-      'name': faq.q,
-      'acceptedAnswer': {
-        '@type': 'Answer',
-        'text': faq.a
-      }
-    }))
-  };
-
-  return [websiteSchema, softwareApplicationSchema, organizationSchema, faqSchema];
+  return [organizationSchema, websiteSchema, softwareApplicationSchema, faqSchema];
 }
 
-export function getNotionAltStructuredData(faqs) {
+export function getNotionAltStructuredData(faqs: Array<{ q: string; a: string }>) {
+  const url = `${SITE_URL}/notion-alternative`;
+  const breadcrumbId = `${url}#breadcrumb`;
   const webpage = {
     '@context': 'https://schema.org',
     '@type': 'WebPage',
-    '@id': `${SITE_URL}/notion-alternative#webpage`,
-    'name': 'The Best Offline Notion Alternative — MANIAC',
+    '@id': `${url}#webpage`,
+    'name': 'Best Offline Notion Alternative — Local-First Workspace | MANIAC',
     'description': 'Looking for an offline Notion alternative? MANIAC gives you Notion-style databases, block editing, and active recall with 0ms latency and AES-256 encryption.',
-    'url': `${SITE_URL}/notion-alternative`
+    'url': url,
+    'inLanguage': 'en-US',
+    'isPartOf': WEBSITE_REF,
+    'about': SOFTWARE_REF,
+    'breadcrumb': { '@id': breadcrumbId }
   };
 
   const breadcrumbs = getBreadcrumbSchema([
     { name: 'Home', url: '/' },
     { name: 'Notion Alternative', url: '/notion-alternative' }
-  ]);
+  ], breadcrumbId);
 
-  const faqSchema = {
+  const howTo = {
     '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    'mainEntity': faqs.map(f => ({
-      '@type': 'Question',
-      'name': f.q,
-      'acceptedAnswer': {
-        '@type': 'Answer',
-        'text': f.a
-      }
-    }))
+    '@type': 'HowTo',
+    '@id': `${url}#howto`,
+    'name': 'How to migrate your Notion workspace to MANIAC',
+    'description': 'Import your entire Notion workspace into MANIAC locally in the browser with zero server uploads.',
+    'step': [
+      { '@type': 'HowToStep', 'position': 1, 'name': 'Export from Notion', 'text': 'Export your Notion workspace as a Markdown/CSV or HTML ZIP archive from Notion Settings.' },
+      { '@type': 'HowToStep', 'position': 2, 'name': 'Open MANIAC Importer', 'text': 'Open MANIAC and click Import from Notion in the workspace sidebar.' },
+      { '@type': 'HowToStep', 'position': 3, 'name': 'Parse locally in browser', 'text': 'Drop your ZIP file to convert nested pages, databases, and attachments directly into local IndexedDB.' }
+    ]
   };
 
-  return [webpage, breadcrumbs, faqSchema];
+  return [webpage, breadcrumbs, howTo, getFaqSchema(faqs, `${url}#faq`)];
 }
 
-export function getObsidianAltStructuredData(faqs) {
+export function getObsidianAltStructuredData(faqs: Array<{ q: string; a: string }>) {
+  const url = `${SITE_URL}/obsidian-alternative`;
+  const breadcrumbId = `${url}#breadcrumb`;
   const webpage = {
     '@context': 'https://schema.org',
     '@type': 'WebPage',
-    '@id': `${SITE_URL}/obsidian-alternative#webpage`,
-    'name': 'The Local-First Obsidian Alternative with Native Databases & Blocks — MANIAC',
+    '@id': `${url}#webpage`,
+    'name': 'Best Obsidian Alternative with Native Databases & Blocks | MANIAC',
     'description': 'Want Obsidian\'s local-first privacy with Notion\'s relational databases and drag-and-drop blocks? MANIAC delivers zero-cloud speed with built-in active recall.',
-    'url': `${SITE_URL}/obsidian-alternative`
+    'url': url,
+    'inLanguage': 'en-US',
+    'isPartOf': WEBSITE_REF,
+    'about': SOFTWARE_REF,
+    'breadcrumb': { '@id': breadcrumbId }
   };
 
   const breadcrumbs = getBreadcrumbSchema([
     { name: 'Home', url: '/' },
     { name: 'Obsidian Alternative', url: '/obsidian-alternative' }
-  ]);
+  ], breadcrumbId);
 
-  const faqSchema = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    'mainEntity': faqs.map(f => ({
-      '@type': 'Question',
-      'name': f.q,
-      'acceptedAnswer': {
-        '@type': 'Answer',
-        'text': f.a
-      }
-    }))
-  };
-
-  return [webpage, breadcrumbs, faqSchema];
+  return [webpage, breadcrumbs, getFaqSchema(faqs, `${url}#faq`)];
 }
 
-export function getActiveRecallStructuredData(faqs) {
+export function getActiveRecallStructuredData(faqs: Array<{ q: string; a: string }>) {
+  const url = `${SITE_URL}/active-recall-notes`;
+  const breadcrumbId = `${url}#breadcrumb`;
   const webpage = {
     '@context': 'https://schema.org',
     '@type': 'WebPage',
-    '@id': `${SITE_URL}/active-recall-notes#webpage`,
-    'name': 'The Note-Taking App with Native Active Recall & Spaced Repetition — MANIAC',
+    '@id': `${url}#webpage`,
+    'name': 'Best Note-Taking App with Native Active Recall & Spaced Repetition | MANIAC',
     'description': 'Stop copy-pasting notes into Anki. MANIAC turns any note or toggle block into a spaced repetition card with Leitner intervals and 0ms offline speed.',
-    'url': `${SITE_URL}/active-recall-notes`
+    'url': url,
+    'inLanguage': 'en-US',
+    'isPartOf': WEBSITE_REF,
+    'about': SOFTWARE_REF,
+    'breadcrumb': { '@id': breadcrumbId }
   };
 
   const breadcrumbs = getBreadcrumbSchema([
     { name: 'Home', url: '/' },
     { name: 'Active Recall Notes', url: '/active-recall-notes' }
-  ]);
+  ], breadcrumbId);
 
-  const faqSchema = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    'mainEntity': faqs.map(f => ({
-      '@type': 'Question',
-      'name': f.q,
-      'acceptedAnswer': {
-        '@type': 'Answer',
-        'text': f.a
-      }
-    }))
-  };
-
-  return [webpage, breadcrumbs, faqSchema];
+  return [webpage, breadcrumbs, getFaqSchema(faqs, `${url}#faq`)];
 }
 
-export function getTemplatesCollectionStructuredData(templates) {
+export function getTemplatesCollectionStructuredData(templates: any[]) {
+  const url = `${SITE_URL}/templates`;
+  const breadcrumbId = `${url}#breadcrumb`;
   const collection = {
     '@context': 'https://schema.org',
     '@type': 'CollectionPage',
-    '@id': `${SITE_URL}/templates#collection`,
-    'name': 'Free Local-First Productivity & Active Recall Templates — MANIAC',
+    '@id': `${url}#collection`,
+    'name': 'Free Local-First Productivity & Active Recall Templates | MANIAC',
     'description': 'Browse free, 1-click cloneable templates for MANIAC: Active Recall decks, PARA method second brains, sprint boards, student hubs, and habit logs.',
-    'url': `${SITE_URL}/templates`
+    'url': url,
+    'inLanguage': 'en-US',
+    'isPartOf': WEBSITE_REF,
+    'breadcrumb': { '@id': breadcrumbId }
   };
 
   const breadcrumbs = getBreadcrumbSchema([
     { name: 'Home', url: '/' },
     { name: 'Templates', url: '/templates' }
-  ]);
+  ], breadcrumbId);
 
   const itemList = {
     '@context': 'https://schema.org',
@@ -237,25 +258,33 @@ export function getTemplatesCollectionStructuredData(templates) {
   return [collection, breadcrumbs, itemList];
 }
 
-export function getTemplateDetailStructuredData(template) {
+export function getTemplateDetailStructuredData(template: any) {
+  const url = `${SITE_URL}/templates/${template.id}`;
+  const breadcrumbId = `${url}#breadcrumb`;
   const itemPage = {
     '@context': 'https://schema.org',
     '@type': 'ItemPage',
-    '@id': `${SITE_URL}/templates/${template.id}#page`,
+    '@id': `${url}#page`,
     'name': `${template.title} — Free Workspace Template`,
     'description': template.metaDescription,
-    'url': `${SITE_URL}/templates/${template.id}`
+    'url': url,
+    'inLanguage': 'en-US',
+    'isPartOf': WEBSITE_REF,
+    'breadcrumb': { '@id': breadcrumbId }
   };
 
   const software = {
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
-    '@id': `${SITE_URL}/templates/${template.id}#software`,
+    '@id': `${url}#software`,
     'name': template.title,
     'applicationCategory': 'ProductivityApplication',
     'operatingSystem': 'Web, Chrome, Edge, Safari, Firefox, iOS, Android',
-    'url': `${SITE_URL}/templates/${template.id}`,
+    'isAccessibleForFree': true,
+    'url': url,
+    'image': DEFAULT_OG_IMAGE,
     'description': template.summary,
+    'publisher': ORGANIZATION_REF,
     'offers': {
       '@type': 'Offer',
       'price': '0',
@@ -267,20 +296,11 @@ export function getTemplateDetailStructuredData(template) {
     { name: 'Home', url: '/' },
     { name: 'Templates', url: '/templates' },
     { name: template.title, url: `/templates/${template.id}` }
-  ]);
+  ], breadcrumbId);
 
-  const faqSchema = template.faqs && template.faqs.length > 0 ? {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    'mainEntity': template.faqs.map(f => ({
-      '@type': 'Question',
-      'name': f.q,
-      'acceptedAnswer': {
-        '@type': 'Answer',
-        'text': f.a
-      }
-    }))
-  } : null;
+  const faqSchema = template.faqs && template.faqs.length > 0
+    ? getFaqSchema(template.faqs, `${url}#faq`)
+    : null;
 
   return [itemPage, software, breadcrumbs, ...(faqSchema ? [faqSchema] : [])];
 }

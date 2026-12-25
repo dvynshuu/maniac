@@ -18,18 +18,22 @@ function setMetaTag(attributeName: string, attributeValue: string, content: stri
   element.setAttribute('content', content);
 }
 
-function setCanonical(url?: string | null) {
-  let link = document.querySelector('link[rel="canonical"]');
-  if (!url) {
+function setLinkTag(rel: string, href?: string | null, extraAttrs: Record<string, string> = {}) {
+  const selector = extraAttrs.hreflang
+    ? `link[rel="${rel}"][hreflang="${extraAttrs.hreflang}"]`
+    : `link[rel="${rel}"]`;
+  let link = document.querySelector(selector);
+  if (!href) {
     if (link) link.remove();
     return;
   }
   if (!link) {
     link = document.createElement('link');
-    link.setAttribute('rel', 'canonical');
+    link.setAttribute('rel', rel);
+    Object.entries(extraAttrs).forEach(([k, v]) => link!.setAttribute(k, v));
     document.head.appendChild(link);
   }
-  link.setAttribute('href', url);
+  link.setAttribute('href', href);
 }
 
 function setJsonLd(data: any) {
@@ -54,13 +58,15 @@ interface SEOProps {
   canonical?: string | null;
   robots?: string;
   ogImage?: string;
+  ogImageAlt?: string;
   ogType?: string;
   structuredData?: any;
 }
 
 /**
  * SEO Component for React Routes.
- * Updates DOM head elements with route-specific metadata, canonical tags, Open Graph, and Structured Data.
+ * Updates DOM head elements with route-specific metadata, canonical, hreflang,
+ * Open Graph, Twitter/X Card, and Schema.org JSON-LD Structured Data.
  */
 export default function SEO({
   title = DEFAULT_TITLE,
@@ -68,23 +74,35 @@ export default function SEO({
   canonical = SITE_URL,
   robots = 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
   ogImage = DEFAULT_OG_IMAGE,
+  ogImageAlt,
   ogType = 'website',
   structuredData = null
 }: SEOProps) {
   useEffect(() => {
+    const resolvedAlt = ogImageAlt || title;
+    const isIndexable = !robots.toLowerCase().includes('noindex');
+
     // 1. Document Title
     document.title = title;
 
-    // 2. Meta Description
+    // 2. Meta Description & Robots
     setMetaTag('name', 'description', description);
-
-    // 3. Meta Robots
     setMetaTag('name', 'robots', robots);
+    setMetaTag('name', 'googlebot', robots);
+    setMetaTag('name', 'author', SITE_NAME);
+    setMetaTag('name', 'application-name', SITE_NAME);
 
-    // 4. Canonical URL
-    setCanonical(canonical);
+    // 3. Canonical & Hreflang
+    setLinkTag('canonical', canonical);
+    if (canonical && isIndexable) {
+      setLinkTag('alternate', canonical, { hreflang: 'en' });
+      setLinkTag('alternate', canonical, { hreflang: 'x-default' });
+    } else {
+      setLinkTag('alternate', null, { hreflang: 'en' });
+      setLinkTag('alternate', null, { hreflang: 'x-default' });
+    }
 
-    // 5. Open Graph
+    // 4. Open Graph
     setMetaTag('property', 'og:type', ogType);
     setMetaTag('property', 'og:title', title);
     setMetaTag('property', 'og:description', description);
@@ -92,22 +110,23 @@ export default function SEO({
     setMetaTag('property', 'og:site_name', SITE_NAME);
     setMetaTag('property', 'og:locale', 'en_US');
     setMetaTag('property', 'og:image', ogImage);
+    setMetaTag('property', 'og:image:type', 'image/png');
     setMetaTag('property', 'og:image:width', '1200');
     setMetaTag('property', 'og:image:height', '630');
-    setMetaTag('property', 'og:image:alt', 'MANIAC — Turn Chaos into a System');
+    setMetaTag('property', 'og:image:alt', resolvedAlt);
 
-    // 6. Twitter / X Card
+    // 5. Twitter / X Card
     setMetaTag('name', 'twitter:card', 'summary_large_image');
     setMetaTag('name', 'twitter:site', TWITTER_HANDLE);
     setMetaTag('name', 'twitter:creator', TWITTER_HANDLE);
     setMetaTag('name', 'twitter:title', title);
     setMetaTag('name', 'twitter:description', description);
     setMetaTag('name', 'twitter:image', ogImage);
-    setMetaTag('name', 'twitter:image:alt', 'MANIAC — Turn Chaos into a System');
+    setMetaTag('name', 'twitter:image:alt', resolvedAlt);
 
-    // 7. JSON-LD Structured Data
+    // 6. JSON-LD Structured Data
     setJsonLd(structuredData);
-  }, [title, description, canonical, robots, ogImage, ogType, structuredData]);
+  }, [title, description, canonical, robots, ogImage, ogImageAlt, ogType, structuredData]);
 
   return null;
 }

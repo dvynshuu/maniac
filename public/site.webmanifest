@@ -1,12 +1,15 @@
 {
+  "id": "/",
   "name": "MANIAC — Turn Chaos into a System",
   "short_name": "MANIAC",
   "description": "Turn chaos into a system. MANIAC is a local-first workspace for notes, knowledge, tasks, trackers, databases, active recall, and sovereign personal computing.",
+  "lang": "en-US",
   "start_url": "/app",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#050508",
-  "theme_color": "#050508",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "categories": ["productivity", "education", "utilities"],
   "icons": [
     {
       "src": "/android-chrome-192x192.png",
@@ -37,6 +40,15 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/og-image.png",
+      "sizes": "1200x630",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "MANIAC — Local-First Workspace for Notes, Databases & Active Recall"
     }
   ]
 }

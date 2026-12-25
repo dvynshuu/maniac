@@ -5,8 +5,20 @@ Disallow: /app
 Disallow: /page
 Disallow: /share
 
-# Explicit AI Search Crawlers & Web Scrapers
+# AI Search & Citation Crawlers (GEO)
 User-agent: GPTBot
+Allow: /
+Disallow: /app
+Disallow: /page
+Disallow: /share
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /app
+Disallow: /page
+Disallow: /share
+
+User-agent: ChatGPT-User
 Allow: /
 Disallow: /app
 Disallow: /page
@@ -18,11 +30,35 @@ Disallow: /app
 Disallow: /page
 Disallow: /share
 
+User-agent: Claude-SearchBot
+Allow: /
+Disallow: /app
+Disallow: /page
+Disallow: /share
+
 User-agent: PerplexityBot
 Allow: /
 Disallow: /app
 Disallow: /page
 Disallow: /share
 
-# Host and Sitemap
+User-agent: Perplexity-User
+Allow: /
+Disallow: /app
+Disallow: /page
+Disallow: /share
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /app
+Disallow: /page
+Disallow: /share
+
+User-agent: Applebot-Extended
+Allow: /
+Disallow: /app
+Disallow: /page
+Disallow: /share
+
+# Sitemap & LLM Discovery
 Sitemap: https://maniacc.vercel.app/sitemap.xml
