@@ -52,7 +52,7 @@
   border-radius: var(--radius-sm, 6px);
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--text-secondary, rgba(255, 255, 255, 0.65));
+  color: var(--color-fg-secondary);
   letter-spacing: 0.04em;
 }
 
@@ -71,7 +71,7 @@
   font-weight: 600;
   padding: 8px 18px;
   border-radius: var(--radius-md, 6px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  border: 1px solid var(--color-border);
   cursor: pointer;
   text-decoration: none;
   box-shadow: none;
@@ -109,7 +109,7 @@
 .btn-share-secondary:hover {
   transform: none;
   background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: var(--color-border-strong);
 }
 
 .btn-share-secondary:active {
@@ -166,7 +166,7 @@
 
 .shared-doc-title {
   font-size: clamp(28px, 4vw, 36px);
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.03em;
   color: #ffffff;
   line-height: 1.2;
@@ -178,7 +178,7 @@
   align-items: center;
   gap: 8px;
   font-size: 13px;
-  color: var(--text-tertiary, rgba(255, 255, 255, 0.45));
+  color: var(--color-fg-tertiary);
 }
 
 /* Blocks List */
@@ -225,7 +225,7 @@
 }
 
 .sb-dot, .sb-number {
-  color: var(--text-tertiary, rgba(255, 255, 255, 0.45));
+  color: var(--color-fg-tertiary);
   font-weight: 600;
 }
 
@@ -243,7 +243,7 @@
 
 .sb-done {
   text-decoration: line-through;
-  color: var(--text-tertiary, rgba(255, 255, 255, 0.45));
+  color: var(--color-fg-tertiary);
 }
 
 .sb-quote {
@@ -302,7 +302,7 @@
 .pitch-icon-box {
   width: 48px;
   height: 48px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg, 8px);
   background: var(--color-surface-2);
   color: var(--color-fg);
   border: 1px solid var(--color-border);
@@ -321,7 +321,7 @@
 
 .pitch-copy p {
   font-size: 13px;
-  color: var(--text-secondary, rgba(255, 255, 255, 0.65));
+  color: var(--color-fg-secondary);
   margin: 0;
   line-height: 1.5;
 }

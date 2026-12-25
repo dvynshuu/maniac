@@ -44,12 +44,13 @@ function RouteLoadingFallback() {
     >
       <ManiacLogo size="md" animate />
       <div style={{
-        fontFamily: 'JetBrains Mono, monospace',
-        fontSize: '12px',
-        color: 'rgba(255, 255, 255, 0.45)',
-        letterSpacing: '0.05em'
+        fontFamily: 'var(--font-mono)',
+        fontSize: '11px',
+        color: 'var(--color-fg-tertiary)',
+        letterSpacing: '0.08em',
+        textTransform: 'uppercase'
       }}>
-        INITIALIZING MANIAC...
+        Initializing MANIAC...
       </div>
     </div>
   );

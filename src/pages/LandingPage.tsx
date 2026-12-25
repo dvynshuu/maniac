@@ -167,8 +167,9 @@ export default function LandingPage() {
             </div>
 
             <h1 id="hero-title" className="hero-title">
-              Turn chaos into a system.{' '}
-              <span className="hero-title-muted">Sovereign workspace, built for speed.</span>
+              Turn chaos into a system.
+              <br />
+              <span className="hero-title-muted">Built to stay local.</span>
             </h1>
 
             <p className="hero-subtitle">
@@ -187,6 +188,8 @@ export default function LandingPage() {
 
           {/* 4-Column Ruled Specification Strip */}
           <div className="hero-spec-strip" aria-label="Architecture specifications">
+            <span className="crosshair tl" aria-hidden="true" />
+            <span className="crosshair tr" aria-hidden="true" />
             <div className="hero-spec-cell">
               <span className="hero-spec-value">0ms</span>
               <span className="hero-spec-label">IndexedDB Read Latency</span>

@@ -1076,7 +1076,7 @@
 .kanban-column-badge {
   display: inline-block;
   padding: 2px 8px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg, 8px);
   font-size: 11px;
   font-weight: 600;
   max-width: 160px;
@@ -1144,7 +1144,7 @@
 .weekly-stats-card {
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
+  border-radius: var(--radius-lg, 8px);
   overflow: hidden;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
   display: flex;
@@ -1290,7 +1290,7 @@
 .weekly-add-page-btn:hover {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-primary);
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: var(--color-border-strong);
 }
 
 .weekly-reset-btn {
@@ -1399,7 +1399,7 @@
 .habit-cat-pill {
   background: transparent;
   border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  border-radius: var(--radius-lg, 8px);
   color: var(--text-secondary);
   font-size: 11px;
   padding: 3px 10px;

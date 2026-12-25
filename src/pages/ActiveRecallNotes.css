@@ -69,7 +69,7 @@
 }
 
 .srs-nav-link {
-  color: var(--text-secondary, rgba(255, 255, 255, 0.65));
+  color: var(--color-fg-secondary);
   text-decoration: none;
   font-size: 14px;
   font-weight: 500;
@@ -87,7 +87,7 @@
   background: var(--color-primary-bg); border: 1px solid var(--color-primary-bg); color: var(--color-primary-fg);
   padding: 8px 18px;
   border-radius: var(--radius-md, 6px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  border: 1px solid var(--color-border);
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
@@ -113,7 +113,7 @@
   background: var(--color-primary-bg); border: 1px solid var(--color-primary-bg); color: var(--color-primary-fg);
   padding: 14px 28px;
   border-radius: var(--radius-md, 8px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  border: 1px solid var(--color-border);
   font-size: 15px;
   font-weight: 700;
   text-decoration: none;
@@ -150,7 +150,7 @@
 
 .btn-srs-secondary:hover {
   background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: var(--color-border-strong);
 }
 
 /* Breadcrumb */
@@ -168,7 +168,7 @@
 }
 
 .srs-breadcrumb-link {
-  color: var(--text-tertiary, rgba(255, 255, 255, 0.45));
+  color: var(--color-fg-tertiary);
   text-decoration: none;
   transition: color var(--transition-fast, 150ms ease);
 }
@@ -182,7 +182,7 @@
 }
 
 .srs-breadcrumb-current {
-  color: var(--text-secondary, rgba(255, 255, 255, 0.75));
+  color: var(--color-fg-secondary);
   font-weight: 500;
 }
 
@@ -283,7 +283,7 @@
   gap: 8px;
   font-family: var(--font-mono, 'JetBrains Mono', monospace);
   font-size: 12px;
-  color: var(--text-tertiary, rgba(255, 255, 255, 0.5));
+  color: var(--color-fg-tertiary);
 }
 
 .srs-sim-dot {
@@ -316,7 +316,7 @@
   align-items: center;
   gap: 8px;
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--color-border);
   color: #ffffff;
   padding: 12px 20px;
   border-radius: var(--radius-md, 6px);
@@ -329,7 +329,7 @@
 
 .btn-reveal:hover {
   background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: var(--color-border-strong);
 }
 
 .srs-sim-answer {
@@ -353,7 +353,7 @@
 .srs-sim-answer p {
   font-size: 14px;
   line-height: 1.6;
-  color: var(--text-secondary, rgba(255, 255, 255, 0.85));
+  color: var(--color-fg-secondary);
   margin-bottom: 20px;
 }
 
@@ -458,7 +458,7 @@
 
 .srs-section-subtitle {
   font-size: 16px;
-  color: var(--text-secondary, rgba(255, 255, 255, 0.65));
+  color: var(--color-fg-secondary);
   line-height: 1.6;
 }
 
@@ -506,7 +506,7 @@
 .srs-card-text {
   font-size: 14px;
   line-height: 1.6;
-  color: var(--text-secondary, rgba(255, 255, 255, 0.65));
+  color: var(--color-fg-secondary);
 }
 
 /* Comparison Table */
@@ -533,7 +533,7 @@
 
 .srs-table th {
   background: rgba(255, 255, 255, 0.02);
-  color: var(--text-tertiary, rgba(255, 255, 255, 0.5));
+  color: var(--color-fg-tertiary);
   font-weight: 600;
   font-size: 12px;
   text-transform: uppercase;
@@ -600,7 +600,7 @@
 }
 
 .srs-chevron {
-  color: var(--text-tertiary, rgba(255, 255, 255, 0.45));
+  color: var(--color-fg-tertiary);
   transition: transform var(--transition-fast, 150ms ease);
   flex-shrink: 0;
 }
@@ -611,7 +611,7 @@
 
 .srs-faq-answer {
   padding: 0 24px 20px;
-  color: var(--text-secondary, rgba(255, 255, 255, 0.7));
+  color: var(--color-fg-secondary);
   font-size: 14px;
   line-height: 1.6;
 }
@@ -640,7 +640,7 @@
 
 .srs-cta-text {
   font-size: 16px;
-  color: var(--text-secondary, rgba(255, 255, 255, 0.65));
+  color: var(--color-fg-secondary);
   max-width: 600px;
   margin: 0 auto 32px;
   line-height: 1.6;
@@ -682,7 +682,7 @@
 
 .srs-footer-desc {
   font-size: 13px;
-  color: var(--text-tertiary, rgba(255, 255, 255, 0.45));
+  color: var(--color-fg-tertiary);
   line-height: 1.6;
   margin-top: 12px;
 }
@@ -709,7 +709,7 @@
 }
 
 .srs-footer-link {
-  color: var(--text-secondary, rgba(255, 255, 255, 0.6));
+  color: var(--color-fg-secondary);
   text-decoration: none;
   font-size: 13px;
   transition: color var(--transition-fast, 150ms ease);
@@ -723,7 +723,7 @@
   border-top: 1px solid rgba(255, 255, 255, 0.05);
   padding-top: 24px;
   font-size: 12px;
-  color: var(--text-tertiary, rgba(255, 255, 255, 0.4));
+  color: var(--color-fg-tertiary);
   text-align: center;
 }
 

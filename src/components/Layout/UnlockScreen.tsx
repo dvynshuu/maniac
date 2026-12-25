@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useSecurityStore } from '../../stores/securityStore';
 import { SecurityService } from '../../utils/securityService';
-import { db } from '../../db/database';
-import { Lock, Unlock, ShieldAlert, Loader } from 'lucide-react';
+import { Loader, Lock } from 'lucide-react';
 import ManiacLogo from '../Common/ManiacLogo';
 
 export default function UnlockScreen() {
@@ -12,7 +11,6 @@ export default function UnlockScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
 
-  const isInitialized = useSecurityStore(s => s.isInitialized);
   const unlock = useSecurityStore(s => s.unlock);
   const setInitialized = useSecurityStore(s => s.setInitialized);
 
@@ -28,7 +26,6 @@ export default function UnlockScreen() {
       const verifier = localStorage.getItem('maniac_verifier');
       let key;
       if (!verifier) {
-        // Fallback: verify password against ANY encrypted record across all tables
         const keys = await SecurityService.deriveKeysFromPassword(pwToUse);
         key = keys;
         const { hasAnyEncryptedData, verifyKeyAgainstEncryptedData } = await import('../../utils/vaultMigration');
@@ -41,7 +38,6 @@ export default function UnlockScreen() {
             return;
           }
         }
-        // Only write a new verifier when decryption succeeded or no encrypted data exists
         const newVerifier = await SecurityService.createVerifierWithKey(keys.aesKey);
         localStorage.setItem('maniac_verifier', newVerifier);
         localStorage.setItem('maniac_initialized', 'true');
@@ -50,14 +46,13 @@ export default function UnlockScreen() {
         if (!valid) {
           setError('Incorrect password. Please try again.');
           setIsVerifying(false);
-          // If auto-unlock fails, clear the bad session password
           return;
         }
         key = await SecurityService.deriveKeysFromPassword(pwToUse);
       }
 
       unlock(key);
-    } catch (err) {
+    } catch {
       setError('Verification failed. Please try again.');
       setIsVerifying(false);
     }
@@ -100,12 +95,10 @@ export default function UnlockScreen() {
     setError('');
 
     try {
-      // Create and store a verifier (encrypted canary)
       const verifier = await SecurityService.createVerifier(password);
       localStorage.setItem('maniac_verifier', verifier);
       localStorage.setItem('maniac_initialized', 'true');
 
-      // Derive the long-lived CryptoKey and unlock
       const keys = await SecurityService.deriveKeysFromPassword(password);
 
       setInitialized(true);
@@ -118,58 +111,77 @@ export default function UnlockScreen() {
 
   return (
     <div className="unlock-screen">
+      <div className="unlock-grid-bg" aria-hidden="true" />
       <div className="unlock-card">
-        <div className="unlock-icon-wrapper">
-          <ManiacLogo size="lg" />
+        <span className="unlock-crosshair tl" aria-hidden="true" />
+        <span className="unlock-crosshair tr" aria-hidden="true" />
+        <span className="unlock-crosshair bl" aria-hidden="true" />
+        <span className="unlock-crosshair br" aria-hidden="true" />
+
+        <div className="unlock-status-bar">
+          <span className="unlock-status-left">
+            <Lock size={11} />
+            <span>{isSettingUp ? 'VAULT // INIT' : 'VAULT // LOCKED'}</span>
+          </span>
+          <span className="unlock-status-right">AES-256-GCM</span>
         </div>
 
-        <h1>{isSettingUp ? 'Initialize Monolith' : 'System Locked'}</h1>
-        <p>
-          {isSettingUp
-            ? 'Set a master password to encrypt your local database. This cannot be recovered if lost.'
-            : 'Enter your master password to decrypt and access your data.'}
-        </p>
-
-        <form onSubmit={isSettingUp ? handleSetup : handleUnlock}>
-          <div className="input-group">
-            <input
-              type="password"
-              placeholder="Master Password"
-              value={password}
-              onChange={(e) => { setPassword(e.target.value); setError(''); }}
-              autoFocus
-              disabled={isVerifying}
-            />
+        <div className="unlock-body">
+          <div className="unlock-icon-wrapper">
+            <ManiacLogo size="md" />
           </div>
 
-          {isSettingUp && (
+          <h1>{isSettingUp ? 'Initialize your vault' : 'Unlock your vault'}</h1>
+          <p>
+            {isSettingUp
+              ? 'Set a master password to encrypt your local IndexedDB vault. It cannot be recovered if lost.'
+              : 'Enter your master password to decrypt and access your local workspace.'}
+          </p>
+
+          <form onSubmit={isSettingUp ? handleSetup : handleUnlock}>
             <div className="input-group">
               <input
                 type="password"
-                placeholder="Confirm Password"
-                value={confirmPassword}
-                onChange={(e) => { setConfirmPassword(e.target.value); setError(''); }}
+                placeholder="Master password"
+                aria-label="Master password"
+                value={password}
+                onChange={(e) => { setPassword(e.target.value); setError(''); }}
+                autoFocus
                 disabled={isVerifying}
               />
             </div>
-          )}
 
-          {error && <div className="unlock-error">{error}</div>}
-
-          <button type="submit" className="unlock-btn" disabled={isVerifying}>
-            {isVerifying ? (
-              <>
-                <Loader size={16} className="spin-animation" />
-                {isSettingUp ? 'Initializing...' : 'Verifying...'}
-              </>
-            ) : (
-              isSettingUp ? 'Set Password & Initialize' : 'Unlock System'
+            {isSettingUp && (
+              <div className="input-group">
+                <input
+                  type="password"
+                  placeholder="Confirm password"
+                  aria-label="Confirm password"
+                  value={confirmPassword}
+                  onChange={(e) => { setConfirmPassword(e.target.value); setError(''); }}
+                  disabled={isVerifying}
+                />
+              </div>
             )}
-          </button>
-        </form>
+
+            {error && <div className="unlock-error" role="alert">{error}</div>}
+
+            <button type="submit" className="unlock-btn" disabled={isVerifying}>
+              {isVerifying ? (
+                <>
+                  <Loader size={15} className="spin-animation" />
+                  <span>{isSettingUp ? 'Initializing...' : 'Verifying...'}</span>
+                </>
+              ) : (
+                isSettingUp ? 'Set Password & Initialize' : 'Unlock Vault'
+              )}
+            </button>
+          </form>
+        </div>
 
         <div className="unlock-footer">
-          <p><span style={{ fontWeight: 800, letterSpacing: '-0.03em' }}>MANIAC</span> v1.0 • AES-256-GCM Encrypted</p>
+          <span>MANIAC · LOCAL INDEXEDDB</span>
+          <span>ZERO NETWORK</span>
         </div>
       </div>
     </div>

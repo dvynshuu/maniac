@@ -238,22 +238,24 @@
 .tpl-cards-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 20px;
+  gap: 1px;
+  background: var(--color-border-subtle);
+  border: 1px solid var(--color-border-subtle);
 }
 
 .tpl-card {
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-lg, 8px);
-  padding: 24px;
+  background: var(--color-bg);
+  border: none;
+  border-radius: 0;
+  padding: 28px;
   display: flex;
   flex-direction: column;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  transition: border-color var(--transition-fast);
+  box-shadow: none;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .tpl-card:hover {
-  border-color: var(--border-strong, #3f3f46);
+  background: var(--color-surface-2);
 }
 
 .tpl-card-top {
@@ -374,8 +376,8 @@
 }
 
 .btn-tpl-clone:hover {
-  background: #141414;
-  border-color: var(--border-strong, #3f3f46);
+  background: var(--color-surface-3);
+  border-color: var(--color-border-strong);
 }
 
 .btn-tpl-share {
@@ -384,19 +386,20 @@
   justify-content: center;
   gap: 6px;
   background: transparent;
-  border: 1px solid var(--border-hairline);
-  color: var(--text-muted);
+  border: 1px solid var(--color-border);
+  color: var(--color-fg-secondary);
   padding: 8px 12px;
   border-radius: var(--radius-sm, 4px);
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: color var(--duration-fast), border-color var(--duration-fast), background-color var(--duration-fast);
 }
 
 .btn-tpl-share:hover {
-  color: var(--text-primary);
-  border-color: var(--border-strong, #3f3f46);
+  color: var(--color-fg);
+  background: var(--color-surface-3);
+  border-color: var(--color-border-strong);
 }
 
 /* Pitch Section */
@@ -405,14 +408,14 @@
 }
 
 .tpl-share-pitch-card {
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-lg, 8px);
-  padding: 44px 36px;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  padding: 40px 36px;
   display: flex;
   align-items: center;
   gap: 36px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  box-shadow: none;
 }
 
 .pitch-visual {

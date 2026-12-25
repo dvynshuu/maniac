@@ -433,7 +433,7 @@
 
 .widget-countdown-value {
   font-size: 24px;
-  font-weight: 800;
+  font-weight: 600;
   font-family: var(--font-mono);
   line-height: 1;
 }
@@ -490,7 +490,7 @@
 
 .widget-pomodoro-time {
   font-size: 44px;
-  font-weight: 800;
+  font-weight: 600;
   font-family: var(--font-mono);
   letter-spacing: -0.02em;
   line-height: 1;

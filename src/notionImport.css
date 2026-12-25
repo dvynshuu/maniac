@@ -232,7 +232,7 @@
 
 .notion-import-dropzone {
   border: 1.5px dashed rgba(255, 255, 255, 0.14);
-  border-radius: 14px;
+  border-radius: var(--radius-lg, 8px);
   padding: 44px 24px;
   text-align: center;
   cursor: pointer;
@@ -293,7 +293,7 @@
   gap: 8px;
   padding: 8px 18px;
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   font-size: 12px;
   font-weight: 500;
@@ -314,7 +314,7 @@
   padding: 16px;
   background: var(--color-surface-2);
   border: 1px solid rgba(255, 255, 255, 0.04);
-  border-radius: 12px;
+  border-radius: var(--radius-lg, 8px);
 }
 
 .notion-feature-item {
@@ -470,7 +470,7 @@
 .notion-stat-card {
   background: var(--color-surface-2);
   border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 12px;
+  border-radius: var(--radius-lg, 8px);
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -479,7 +479,7 @@
 }
 
 .notion-stat-card:hover {
-  border-color: rgba(255, 255, 255, 0.14);
+  border-color: var(--color-border-strong);
 }
 
 .notion-stat-header {
@@ -503,7 +503,7 @@
 
 .notion-stat-value {
   font-size: 24px;
-  font-weight: 800;
+  font-weight: 600;
   color: var(--color-fg);
   font-family: var(--font-mono, monospace);
   letter-spacing: -0.03em;
@@ -925,7 +925,7 @@
 
 .notion-import-btn-secondary:hover {
   background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.14);
+  border-color: var(--color-border-strong);
   color: var(--color-fg);
 }
 
@@ -1005,7 +1005,7 @@
   padding: 14px 20px;
   background: var(--color-surface-2);
   border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 12px;
+  border-radius: var(--radius-lg, 8px);
   margin-bottom: 16px;
 }
 
@@ -1017,7 +1017,7 @@
 
 .complete-metric .metric-num {
   font-size: 18px;
-  font-weight: 800;
+  font-weight: 600;
   color: var(--color-fg);
   font-family: var(--font-mono, monospace);
 }
